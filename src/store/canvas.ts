@@ -298,6 +298,8 @@ export interface WorkspacesSlice {
   arrange: (layout: ArrangeLayout) => void;
   replaceFilePath: (oldPath: string, newPath: string, title?: string) => void;
   closeByFilePath: (path: string) => void;
+  /** Close file windows in one workspace only; used when removing a reference. */
+  closeByFilePathInWorkspace: (workspaceId: string, path: string) => void;
 }
 
 /** The whole canvas store: slices merged, plus the hydration flag. */
@@ -608,6 +610,44 @@ export function visibleWorldRect(view: CanvasView, viewport: { width: number; he
     width: viewport.width / view.zoom,
     height: viewport.height / view.zoom,
   };
+}
+
+/**
+ * The canvas surface needs IDs, not the full resource objects. Keeping this
+ * selector here gives the renderer one consistent definition of its viewport
+ * buffer while letting individual windows subscribe to their own resource.
+ *
+ * It intentionally returns primitives only. Combined with `useShallow`, a
+ * drag that does not move a window into or out of the buffer keeps the same
+ * ID list and does not make CanvasViewport reconcile every window.
+ */
+export function renderableResourceIds(
+  state: Pick<CanvasStore, 'workspaces' | 'activeWorkspaceId'>,
+  view: CanvasView,
+  viewport: { width: number; height: number },
+): string[] {
+  const workspace = activeWorkspace(state);
+  const hidden = hiddenResourceIds(workspace);
+  const active = workspace.resources.filter((resource) => !resource.minimized && !hidden.has(resource.id));
+  const maximized = active.find((resource) => resource.maximized);
+  if (maximized) return [maximized.id];
+
+  const visible = visibleWorldRect(view, viewport);
+  const buffered = {
+    x: visible.x - visible.width,
+    y: visible.y - visible.height,
+    width: visible.width * 3,
+    height: visible.height * 3,
+  };
+  return active
+    .filter(
+      (resource) =>
+        resource.x + resource.width >= buffered.x &&
+        resource.x <= buffered.x + buffered.width &&
+        resource.y + resource.height >= buffered.y &&
+        resource.y <= buffered.y + buffered.height,
+    )
+    .map((resource) => resource.id);
 }
 
 const saver = createSaver<{
@@ -1309,6 +1349,22 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
           (r) => r.id === state.selectedId,
         );
         return { workspaces, pdfViews: removePdfView(state.pdfViews, path), bookViews: removeBookView(state.bookViews, path), past: [], future: [], selectedId: selectedExists ? state.selectedId : null };
+      });
+    },
+    closeByFilePathInWorkspace: (workspaceId, path) => {
+      set((state) => {
+        let removed = false;
+        const workspaces = state.workspaces.map((workspace) => {
+          if (workspace.id !== workspaceId || !workspace.resources.some((resource) => resource.filePath === path)) return workspace;
+          removed = true;
+          const resources = workspace.resources.filter((resource) => resource.filePath !== path);
+          const ids = new Set(resources.map((resource) => resource.id));
+          return { ...workspace, resources, connectors: workspace.connectors.filter((connector) => ids.has(connector.from) && ids.has(connector.to)) };
+        });
+        if (!removed) return {};
+        const active = activeWorkspace({ workspaces, activeWorkspaceId: state.activeWorkspaceId });
+        const selectedId = active.resources.some((resource) => resource.id === state.selectedId) ? state.selectedId : null;
+        return { workspaces, selectedId, selectedIds: selectedId ? state.selectedIds.filter((id) => active.resources.some((resource) => resource.id === id)) : [] };
       });
     },
   };

@@ -30,9 +30,13 @@ export default function WorkspaceSwitcher() {
       scopes.set(id, {
         seeded: true,
         files: [...sourceFiles],
+        // These are references to the user's originals, never copies. The
+        // library needs this list to display and re-open external files.
+        externalFiles: [...source.externalFiles],
         fileMeta: { ...source.fileMeta },
         collections: [...source.collections],
         recentFiles: { ...source.recentFiles },
+        books: { ...source.books },
       });
     }
   };

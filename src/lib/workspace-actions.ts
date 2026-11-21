@@ -7,9 +7,11 @@ import {
   isTauri,
   readExternalFileBytes,
   readFileBytes,
+  statExternalFile,
   readTextFile,
   renameExternalFile,
   renameWorkspaceFile,
+  writeExternalCopy,
   writeFileBytes,
   writeTextFile,
   type StudyFile,
@@ -17,10 +19,11 @@ import {
 import { extractPdfText, type ExtractedPdfText } from './pdf-engine';
 import { BOOK_EXTENSIONS, extractBookText } from './book-engine';
 import { baseName, extensionOf, isExternalPath, stripExtension } from './utils';
+import { joinExternalPath, safeExternalName } from './external-paths';
 import { useApp } from '@/store/app';
 import { useCanvas, type AudioTrack, type OpenOptions, type ResourceType } from '@/store/canvas';
-import { currentWorkspace, setCurrentWorkspace } from '@/store/workspace-context';
-import { useWorkspaceScopes } from '@/store/workspace-scopes';
+import { currentWorkspace } from '@/store/workspace-context';
+import { useWorkspaceScopes, workspaceFileReferences } from '@/store/workspace-scopes';
 import { confirmDialog, promptDialog } from '@/store/dialogs';
 import { resolveWikiLink, useLibrary } from '@/store/library';
 import { useNotes } from '@/store/notes';
@@ -28,6 +31,7 @@ import { useSettings } from '@/store/settings';
 import { toast } from '@/store/toast';
 
 export { BOOK_EXTENSIONS };
+export { filePathsFromDataTransfer, joinExternalPath } from './external-paths';
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 export const NOTE_EXTENSIONS = ['md', 'markdown', 'mdx', 'txt', 'text'];
 export const DOCUMENT_EXTENSIONS = ['docx', 'odt'];
@@ -165,8 +169,45 @@ export async function importPaths(paths: string[], at?: { x: number; y: number }
   }
 }
 
+/**
+ * Ensure files that have no original path (browser drops/pastes, generated
+ * captures) land in a folder the user chose instead of app storage. Asked once;
+ * if the user declines, app storage remains the fallback.
+ */
+export async function ensureCaptureFolder(options: { title: string; message: string }): Promise<string | null> {
+  let settings = useSettings.getState();
+  if (!settings.captureFolder && !settings.captureFolderAsked) {
+    settings.update({ captureFolderAsked: true });
+    const choose = await confirmDialog({
+      title: options.title,
+      message: options.message,
+      confirmLabel: 'Choose folder',
+      cancelLabel: 'Use app storage',
+    });
+    if (choose) {
+      try {
+        const { open: pickFolder } = await import('@tauri-apps/plugin-dialog');
+        const folder = await pickFolder({ directory: true, multiple: false });
+        if (typeof folder === 'string') {
+          const clean = folder.replace(/[\\/]+$/, '');
+          useSettings.getState().update({ captureFolder: clean });
+          toast.success('Folder saved', 'Files with no original path will go there from now on.');
+        }
+      } catch (error) {
+        toast.error('Could not choose a folder', error);
+      }
+    }
+    settings = useSettings.getState();
+  }
+  return settings.captureFolder || null;
+}
+
 export async function importBrowserFiles(files: File[], at?: { x: number; y: number }): Promise<StudyFile[]> {
   const imported: StudyFile[] = [];
+  const folder = await ensureCaptureFolder({
+    title: 'Where should dropped files be saved?',
+    message: 'Files dropped or pasted from a browser have no original path on disk. Choose a folder to keep them in, or keep them in app storage.',
+  });
   for (const file of files) {
     const ext = extensionOf(file.name);
     const isNote = NOTE_EXTENSIONS.includes(ext);
@@ -178,10 +219,22 @@ export async function importBrowserFiles(files: File[], at?: { x: number; y: num
       continue;
     }
     try {
-      const name = file.name || `Pasted ${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
-      const saved = await writeFileBytes({ dir: isNote ? 'notes' : 'documents', name, unique: true }, await file.arrayBuffer());
-      useLibrary.getState().upsert(saved);
-      imported.push(saved);
+      const bytes = new Uint8Array(await file.arrayBuffer());
+      const baseName = file.name || `Pasted ${new Date().toISOString().replace(/[:.]/g, '-')}.png`;
+      let saved: StudyFile | null = null;
+      if (folder) {
+        const name = `${Date.now()}-${Math.random().toString(36).slice(2, 6)}-${safeExternalName(baseName)}`;
+        const target = joinExternalPath(folder, name);
+        await writeExternalCopy(target, bytes);
+        saved = await statExternalFile(target);
+        if (saved) toast.success('Saved to your folder', saved.path);
+      } else {
+        saved = await writeFileBytes({ dir: isNote ? 'notes' : 'documents', name: baseName, unique: true }, bytes);
+      }
+      if (saved) {
+        useLibrary.getState().upsert(saved);
+        imported.push(saved);
+      }
     } catch (error) {
       toast.error(`Could not import ${file.name}`, error);
     }
@@ -367,18 +420,40 @@ export async function deleteFile(path: string): Promise<boolean> {
   try {
     discardPdfSaves(path);
     await waitForPdfSaves(path);
+    const workspaceId = currentWorkspace();
+    const scopes = useWorkspaceScopes.getState();
+    const referencedBy = new Set([
+      ...workspaceFileReferences(scopes.scopes, path),
+      ...useCanvas
+        .getState()
+        .workspaces.filter((workspace) => workspace.resources.some((resource) => resource.filePath === path || resource.source?.filePath === path))
+        .map((workspace) => workspace.id),
+    ]);
+    const shared = [...referencedBy].filter((id) => id !== workspaceId);
     if (isExternalPath(path)) {
       // Files outside the workspace stay on the user's device; only the
       // library reference to them is removed.
-      useCanvas.getState().closeByFilePath(path);
+      useCanvas.getState().closeByFilePathInWorkspace(workspaceId, path);
       useLibrary.getState().removeExternal(path);
       useNotes.getState().drop(path);
       useSettings.getState().forgetRecent(path);
       pruneMetadata();
       return true;
     }
+    if (shared.length > 0) {
+      // A managed file is still physically shared by the app. Removing the
+      // active workspace's reference is safe; deleting it would break the
+      // other projects that still use it.
+      useCanvas.getState().closeByFilePathInWorkspace(workspaceId, path);
+      useLibrary.getState().remove(path);
+      useNotes.getState().drop(path);
+      useSettings.getState().forgetRecent(path);
+      pruneMetadata();
+      toast.info('Removed from this workspace', `The file is still used by ${shared.length} other workspace${shared.length === 1 ? '' : 's'}.`);
+      return true;
+    }
     await deleteWorkspaceFile(path);
-    useCanvas.getState().closeByFilePath(path);
+    useCanvas.getState().closeByFilePathInWorkspace(workspaceId, path);
     useLibrary.getState().remove(path);
     useNotes.getState().drop(path);
     useSettings.getState().forgetRecent(path);
@@ -408,20 +483,22 @@ export async function revealInExplorer(path: string): Promise<void> {
 
 export async function migrateInlineNotes(): Promise<void> {
   const { workspaces } = useCanvas.getState();
-  const previous = currentWorkspace();
   for (const workspace of workspaces) {
-    setCurrentWorkspace(workspace.id);
     for (const resource of workspace.resources) {
       if (resource.type !== 'note' || resource.content === undefined) continue;
       try {
         let path = resource.filePath;
         if (path) {
           const saved = await writeTextFile(path, resource.content);
-          useLibrary.getState().upsert(saved);
+          const scopes = useWorkspaceScopes.getState();
+          const scope = scopes.get(workspace.id);
+          if (!scope.files.includes(saved.path)) scopes.set(workspace.id, { files: [...scope.files, saved.path] });
           useNotes.getState().reset(path, resource.content);
         } else {
           const file = await createNote(stripExtension(resource.title) || 'Untitled', resource.content);
-          useLibrary.getState().upsert(file);
+          const scopes = useWorkspaceScopes.getState();
+          const scope = scopes.get(workspace.id);
+          if (!scope.files.includes(file.path)) scopes.set(workspace.id, { files: [...scope.files, file.path] });
           path = file.path;
         }
         useCanvas.getState().patchResourceIn(workspace.id, resource.id, {
@@ -434,7 +511,7 @@ export async function migrateInlineNotes(): Promise<void> {
       }
     }
   }
-  setCurrentWorkspace(previous);
+  await useLibrary.getState().reloadForWorkspace();
 }
 
 /**
@@ -445,20 +522,27 @@ export async function migrateInlineNotes(): Promise<void> {
  */
 export async function registerExternalResources(): Promise<void> {
   const { workspaces } = useCanvas.getState();
-  const library = useLibrary.getState();
-  const previous = currentWorkspace();
   for (const workspace of workspaces) {
-    setCurrentWorkspace(workspace.id);
+    const scopes = useWorkspaceScopes.getState();
+    const scope = scopes.get(workspace.id);
+    const paths = new Set(scope.externalFiles);
     for (const resource of workspace.resources) {
       if (!resource.isExternal || !resource.filePath || !isExternalPath(resource.filePath)) continue;
       try {
-        await library.registerExternal(resource.filePath);
+        if (await statExternalFile(resource.filePath)) paths.add(resource.filePath);
       } catch {
         continue;
       }
     }
+    const externalFiles = [...paths];
+    const files = [...new Set([...scope.files, ...externalFiles])];
+    if (externalFiles.length !== scope.externalFiles.length || files.length !== scope.files.length) {
+      scopes.set(workspace.id, { externalFiles, files });
+    }
   }
-  setCurrentWorkspace(previous);
+  // The active library refreshes after registration, without temporarily
+  // changing the global workspace context during asynchronous work.
+  await useLibrary.getState().reloadForWorkspace();
 }
 
 export interface DocumentText {

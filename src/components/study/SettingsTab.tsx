@@ -3,6 +3,7 @@
 import { APP_SHORTCUTS } from '@/lib/view-shortcuts';
 import React, { useEffect, useMemo, useState } from 'react';
 import ExternalRelinkDialog from './ExternalRelinkDialog';
+import WorkspaceHealthDialog from './WorkspaceHealthDialog';
 import {
   Check,
   CheckCircle2,
@@ -269,6 +270,7 @@ function DataPane() {
   const [dataDir, setDataDir] = useState('');
   const [busy, setBusy] = useState<'export' | 'import' | 'snapshot' | null>(null);
   const [relinkOpen, setRelinkOpen] = useState(false);
+  const [healthOpen, setHealthOpen] = useState(false);
   const [includeExternal, setIncludeExternal] = useState(false);
   const autoSnapshots = useSettings((state) => state.autoSnapshots);
   const noteFolder = useSettings((state) => state.noteFolder);
@@ -398,6 +400,13 @@ function DataPane() {
     <div className="settings-section">
       <h2>Data & backup</h2>
       <div className="settings-card">
+        <h3>Workspace health</h3>
+        <p className="muted">Check the active workspace for missing external files, unregistered canvas references, and files shared with other workspaces.</p>
+        <button type="button" className="btn btn-secondary" onClick={() => setHealthOpen(true)}>
+          <CheckCircle2 size={15} /> Check workspace
+        </button>
+      </div>
+      <div className="settings-card">
         <h3>Where your data lives</h3>
         <p className="muted">App-managed data (canvas layouts, flashcards, books, exams and settings) lives here. Notes and captures are usually kept in folders you choose, and are referenced in place — never copied into app storage.</p>
         <div className="path-row">
@@ -472,6 +481,7 @@ function DataPane() {
         </button>
       </div>
       <ExternalRelinkDialog open={relinkOpen} onClose={() => setRelinkOpen(false)} />
+      <WorkspaceHealthDialog open={healthOpen} onClose={() => setHealthOpen(false)} />
     </div>
   );
 }

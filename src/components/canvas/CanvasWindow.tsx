@@ -95,7 +95,18 @@ const WindowBody = memo(function WindowBody({
   return <ImageWindow resourceId={id} path={filePath} title={title} />;
 });
 
-function CanvasWindow({ resource }: { resource: Resource }) {
+/**
+ * This tiny wrapper deliberately receives only an ID. A parent canvas render
+ * can therefore keep the same child props for every unaffected window; the
+ * frame below re-renders only when this resource's object changes.
+ */
+function CanvasWindow({ id }: { id: string }) {
+  const resource = useCanvas((state) => activeWorkspace(state).resources.find((candidate) => candidate.id === id));
+  if (!resource) return null;
+  return <CanvasWindowFrame resource={resource} />;
+}
+
+const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resource: Resource }) {
   const selected = useCanvas((state) => state.selectedId === resource.id);
   const inSelection = useCanvas((state) => state.selectedIds.length > 1 && state.selectedIds.includes(resource.id));
   const maximizedView = useCanvas((state) => (resource.maximized ? activeWorkspace(state).view : null));
@@ -496,6 +507,6 @@ function CanvasWindow({ resource }: { resource: Resource }) {
         ))}
     </div>
   );
-}
+});
 
 export default memo(CanvasWindow);

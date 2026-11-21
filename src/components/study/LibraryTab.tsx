@@ -276,8 +276,8 @@ export default function LibraryTab() {
     const ok = await confirmDialog({
       title: external ? `Remove “${file.name}” from the library?` : `Delete “${file.name}”?`,
       message: external
-        ? 'The file stays on your device at its own path; only the library reference is removed. This cannot be undone here.'
-        : 'The file is removed from your workspace and closed on every canvas. This cannot be undone.',
+        ? 'The file stays on your device at its own path; only this workspace’s library reference and canvas windows are removed.'
+        : 'If another workspace uses this file, it will be removed only from this workspace. Otherwise the app-managed file is deleted permanently.',
       confirmLabel: external ? 'Remove from library' : 'Delete file',
       danger: true,
     });

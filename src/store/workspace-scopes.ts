@@ -5,6 +5,7 @@ import { ALL_GROUPS, type KindGroup } from '@/lib/annotations';
 import { isTauri, loadWorkspaceScopes, saveWorkspaceScopes } from '@/lib/tauri-commands';
 import type { FileMeta, SavedCollection } from '@/lib/library-metadata';
 import type { BookState } from '@/store/annotations';
+export { workspaceFileReferences } from '@/lib/workspace-references';
 
 export interface LibraryScope {
   folders: string[];

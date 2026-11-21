@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { FilePlus2, Film, Headphones, ImagePlus, LayoutGrid, Lock, Mic, Newspaper, NotebookPen, Sparkles, StickyNote, Unlock, Upload } from 'lucide-react';
 import CanvasWindow from './CanvasWindow';
 import ConnectorLayer from './ConnectorLayer';
@@ -12,13 +13,13 @@ import CardsNoteHost from './CardsNoteHost';
 import Minimap from './Minimap';
 import MinimizedDock from './MinimizedDock';
 import { openContextMenu } from '@/components/ui/ContextMenu';
-import { activeWorkspace, hiddenResourceIds, screenToWorld, useActiveWorkspace, useCanvas, visibleWorldRect, type CanvasStore } from '@/store/canvas';
+import { activeWorkspace, hiddenResourceIds, renderableResourceIds, screenToWorld, useCanvas, type CanvasStore } from '@/store/canvas';
 import { useApp } from '@/store/app';
 import { toast } from '@/store/toast';
 import { useConnectUi } from '@/store/connect';
 import { webviewZoomFactor } from '@/store/settings';
 import { isTauri } from '@/lib/tauri-commands';
-import { addWebArticle, createNewNote, importBrowserFiles, importPaths, pickAndImport } from '@/lib/workspace-actions';
+import { addWebArticle, createNewNote, filePathsFromDataTransfer, importBrowserFiles, importPaths, pickAndImport } from '@/lib/workspace-actions';
 import { canvasPointer, trackCanvasPointer } from '@/lib/canvas-pointer';
 import { LAYOUT } from '@/lib/layout';
 import { cn, isEditableTarget, isModalOpen } from '@/lib/utils';
@@ -52,33 +53,27 @@ function dropPointToClient(position: { x: number; y: number }): { x: number; y: 
   return { x: position.x / divisor, y: position.y / divisor };
 }
 
-/** Keep a generous world-space buffer so a window does not mount/unmount while
- * it is just outside the edge of the screen or being dragged towards it. */
-function intersectsViewportBuffer(
-  resource: { x: number; y: number; width: number; height: number },
-  rect: { x: number; y: number; width: number; height: number },
-) {
-  return resource.x + resource.width >= rect.x && resource.x <= rect.x + rect.width &&
-    resource.y + resource.height >= rect.y && resource.y <= rect.y + rect.height;
-}
-
 export default function CanvasViewport() {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<HTMLDivElement>(null);
   const movingTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const spaceRef = useRef(false);
   const panPointer = useRef<number | null>(null);
-  const workspace = useActiveWorkspace();
   const locked = useCanvas((state) => state.locked);
   const hydrated = useCanvas((state) => state.hydrated);
   const viewport = useCanvas((state) => state.viewport);
+  const view = useCanvas((state) => activeWorkspace(state).view);
+  // Do not subscribe the canvas shell to every resource object. It only needs
+  // these two display facts; each CanvasWindow reads its own resource by ID.
+  const [visibleCount, maximized] = useCanvas(
+    useShallow((state) => {
+      const resources = activeWorkspace(state).resources;
+      return [resources.filter((resource) => !resource.minimized).length, resources.some((resource) => resource.maximized)] as const;
+    }),
+  );
   const [panning, setPanning] = useState(false);
   const [spaceHeld, setSpaceHeld] = useState(false);
   const [dropActive, setDropActive] = useState(false);
-
-  const view = workspace.view;
-  const visible = useMemo(() => workspace.resources.filter((r) => !r.minimized), [workspace.resources]);
-  const maximized = visible.some((r) => r.maximized);
 
   const markMoving = useCallback(() => {
     const world = worldRef.current;
@@ -484,22 +479,13 @@ export default function CanvasViewport() {
     const timer = window.setTimeout(() => setSettledView(view), 200);
     return () => window.clearTimeout(timer);
   }, [view]);
-  const hidden = useMemo(() => hiddenResourceIds(workspace), [workspace]);
-  const renderedResources = useMemo(() => {
-    const active = workspace.resources.filter((resource) => !resource.minimized && !hidden.has(resource.id));
-    const maximizedResource = active.find((resource) => resource.maximized);
-    if (maximizedResource) return [maximizedResource];
-    const visibleRect = visibleWorldRect(settledView, viewport);
-    // Render one complete viewport beyond every edge. Heavy readers therefore
-    // initialize only when their window is within two viewports of the user.
-    const bufferedRect = {
-      x: visibleRect.x - visibleRect.width,
-      y: visibleRect.y - visibleRect.height,
-      width: visibleRect.width * 3,
-      height: visibleRect.height * 3,
-    };
-    return active.filter((resource) => intersectsViewportBuffer(resource, bufferedRect));
-  }, [hidden, viewport, settledView, workspace.resources]);
+  // `useShallow` retains this array when its IDs are unchanged. Moving one
+  // visible window therefore updates that window, rather than reconciling all
+  // mounted CanvasWindow children. The selector still updates when an item
+  // actually crosses the buffered viewport boundary.
+  const renderedResourceIds = useCanvas(
+    useShallow((state) => renderableResourceIds(state, settledView, viewport)),
+  );
 
   return (
     <div
@@ -522,11 +508,18 @@ export default function CanvasViewport() {
         if (event.target === containerRef.current) setDropActive(false);
       }}
       onDrop={(event) => {
-        const files = Array.from(event.dataTransfer.files);
         setDropActive(false);
+        const point = clientToWorld(event.clientX, event.clientY);
+        const paths = filePathsFromDataTransfer(event.dataTransfer);
+        if (paths.length > 0) {
+          event.preventDefault();
+          void importPaths(paths, point);
+          return;
+        }
+        const files = Array.from(event.dataTransfer.files);
         if (files.length === 0) return;
         event.preventDefault();
-        void importBrowserFiles(files, clientToWorld(event.clientX, event.clientY));
+        void importBrowserFiles(files, point);
       }}
     >
       <div
@@ -536,14 +529,14 @@ export default function CanvasViewport() {
       <div ref={worldRef} className="canvas-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
         <GroupLayer />
         <ConnectorLayer clientToWorld={clientToWorld} />
-        {renderedResources.map((resource) => (
-          <CanvasWindow key={resource.id} resource={resource} />
+        {renderedResourceIds.map((id) => (
+          <CanvasWindow key={id} id={id} />
         ))}
         <AlignmentGuides />
         <ArrangePreview />
       </div>
 
-      {hydrated && visible.length === 0 && (
+      {hydrated && visibleCount === 0 && (
         <div className="canvas-empty">
           <LayoutGrid size={40} strokeWidth={1.4} />
           <h2>Your study canvas</h2>

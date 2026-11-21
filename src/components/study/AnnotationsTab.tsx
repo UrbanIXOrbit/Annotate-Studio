@@ -25,6 +25,7 @@ import { useAnnotations } from '@/store/annotations';
 import { useWorkspaceScopes } from '@/store/workspace-scopes';
 import type { AnnotationFile } from '@/store/annotations';
 import { useCanvas } from '@/store/canvas';
+import { setCurrentWorkspace } from '@/store/workspace-context';
 import { toast } from '@/store/toast';
 import { statExternalFile } from '@/lib/tauri-commands';
 import {
@@ -223,8 +224,26 @@ export default function AnnotationsTab() {
   const waiting = rows.some((row) => row.state?.status === 'scanning' || !row.state);
   const activeTitle = active === 'all' ? 'All books' : (rows.find((row) => row.file.path === active)?.title ?? 'Annotations');
 
+  /**
+   * In the global view the annotation may belong to another workspace. Switch
+   * to the one that owns the file before opening, so the window lands there —
+   * mirroring the Library's global-view behaviour.
+   */
+  const revealOwningWorkspace = (path: string) => {
+    if (!allWorkspaces) return;
+    const owners = Object.entries(allScopes)
+      .filter(([, scope]) => scope.files.includes(path) || path in scope.books)
+      .map(([id]) => id);
+    const owner = owners.includes(activeWorkspaceId) ? activeWorkspaceId : owners[0];
+    if (owner && owner !== activeWorkspaceId) {
+      useCanvas.getState().switchWorkspace(owner);
+      setCurrentWorkspace(owner);
+    }
+  };
+
   /** Jump to an annotation: e-books by their saved CFI location, PDFs by page. */
   const openAnnotation = (book: BookAnnotations, entry: AnnotationEntry) => {
+    revealOwningWorkspace(book.path);
     const isExternal = rows.find((row) => row.file.path === book.path)?.file.isExternal === true;
     const opened = entry.cfi
       ? openBookAtCfi(book.path, entry.cfi, book.title, isExternal)
@@ -233,6 +252,7 @@ export default function AnnotationsTab() {
   };
 
   const openGroup = (book: BookAnnotations, entries: AnnotationEntry[]) => {
+    revealOwningWorkspace(book.path);
     const isExternal = rows.find((row) => row.file.path === book.path)?.file.isExternal === true;
     const withCfi = entries.find((entry) => entry.cfi);
     if (withCfi?.cfi) {
