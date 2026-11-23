@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import Portal, { pushEscapeHandler } from './Portal';
+import { focusFirstMenuItem, useKeyboardMenu } from '@/lib/use-keyboard-menu';
 
 export type MenuEntry =
   | {
@@ -16,14 +17,14 @@ export type MenuEntry =
   | 'separator';
 
 interface ContextMenuState {
-  menu: { x: number; y: number; items: MenuEntry[] } | null;
-  open: (x: number, y: number, items: MenuEntry[]) => void;
+  menu: { x: number; y: number; items: MenuEntry[]; trigger: HTMLElement | null } | null;
+  open: (x: number, y: number, items: MenuEntry[], trigger?: HTMLElement | null) => void;
   close: () => void;
 }
 
 export const useContextMenu = create<ContextMenuState>((set) => ({
   menu: null,
-  open: (x, y, items) => set({ menu: { x, y, items } }),
+  open: (x, y, items, trigger = null) => set({ menu: { x, y, items, trigger } }),
   close: () => set({ menu: null }),
 }));
 
@@ -35,10 +36,10 @@ export function openContextMenu(
   event.stopPropagation();
   if (event.clientX === 0 && event.clientY === 0 && event.currentTarget instanceof Element) {
     const rect = event.currentTarget.getBoundingClientRect();
-    useContextMenu.getState().open(rect.left, rect.bottom + 4, items);
+    useContextMenu.getState().open(rect.left, rect.bottom + 4, items, event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
     return;
   }
-  useContextMenu.getState().open(event.clientX, event.clientY, items);
+  useContextMenu.getState().open(event.clientX, event.clientY, items, event.currentTarget instanceof HTMLElement ? event.currentTarget : null);
 }
 
 export function MenuList({ items, onDone }: { items: MenuEntry[]; onDone: () => void }) {
@@ -74,6 +75,7 @@ export default function ContextMenuHost() {
   const close = useContextMenu((state) => state.close);
   const ref = useRef<HTMLDivElement>(null);
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  useKeyboardMenu(ref, !!menu);
 
   useLayoutEffect(() => {
     if (!menu || !ref.current) {
@@ -84,11 +86,15 @@ export default function ContextMenuHost() {
     const left = Math.min(menu.x, window.innerWidth - rect.width - 8);
     const top = menu.y + rect.height > window.innerHeight - 8 ? Math.max(8, menu.y - rect.height) : menu.y;
     setPosition({ left: Math.max(8, left), top });
+    requestAnimationFrame(() => focusFirstMenuItem(ref.current));
   }, [menu]);
 
   useEffect(() => {
     if (!menu) return;
-    const release = pushEscapeHandler(close);
+    const release = pushEscapeHandler(() => {
+      close();
+      menu.trigger?.focus();
+    });
     const onPointer = (event: PointerEvent) => {
       if (ref.current && !ref.current.contains(event.target as Node)) close();
     };

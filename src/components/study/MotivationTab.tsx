@@ -140,7 +140,7 @@ export default function MotivationTab() {
             <SessionMenu store={useMotivationSessions} label="Session" />
             <div className="chat-header-spacer" />
             <ModelPicker />
-            <button type="button" className="icon-btn" onClick={() => useMotivationSessions.getState().createSession()} title="New session">
+            <button type="button" className="icon-btn" onClick={() => useMotivationSessions.getState().createSession()} title="New session" aria-label="New session">
               <SquarePen size={15} />
             </button>
           </div>
@@ -210,12 +210,12 @@ export default function MotivationTab() {
                       requestRef.current += 1;
                       setBusy(false);
                     }}
-                    title="Stop"
+                    title="Stop" aria-label="Stop"
                   >
                     <Square size={13} />
                   </button>
                 ) : (
-                  <button type="button" className="send-btn" onClick={() => void send(input)} disabled={!input.trim()} title="Send">
+                  <button type="button" className="send-btn" onClick={() => void send(input)} disabled={!input.trim()} title="Send" aria-label="Send">
                     <ArrowUp size={16} />
                   </button>
                 )}

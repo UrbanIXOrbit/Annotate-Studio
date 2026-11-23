@@ -399,7 +399,7 @@ export function BookCitationSection({ fileId }: { fileId: string }) {
                   className="btn btn-sm btn-secondary"
                   onClick={() => handleFetch('isbn')}
                   disabled={!draft.isbn.trim() || !!isbnProblem || fetching !== null}
-                  title="Fill the fields from the online catalogues"
+                  title="Fill the fields from the online catalogues" aria-label="Fill the fields from the online catalogues"
                 >
                   {fetching === 'isbn' ? <Loader2 size={13} className="btn-spin" /> : <Globe size={13} />}
                   Fetch
@@ -417,7 +417,7 @@ export function BookCitationSection({ fileId }: { fileId: string }) {
                   className="btn btn-sm btn-secondary"
                   onClick={() => handleFetch('doi')}
                   disabled={!draft.doi.trim() || !!doiProblem || fetching !== null}
-                  title="Fill the fields from the online catalogues"
+                  title="Fill the fields from the online catalogues" aria-label="Fill the fields from the online catalogues"
                 >
                   {fetching === 'doi' ? <Loader2 size={13} className="btn-spin" /> : <Globe size={13} />}
                   Fetch
@@ -570,7 +570,7 @@ export function BookCitationSection({ fileId }: { fileId: string }) {
               type="button"
               className="btn btn-sm btn-danger-text"
               onClick={() => save(null)}
-              title="Remove the saved citation"
+              title="Remove the saved citation" aria-label="Remove the saved citation"
             >
               <Trash2 size={14} />
             </button>

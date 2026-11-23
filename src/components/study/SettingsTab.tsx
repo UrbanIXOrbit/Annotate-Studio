@@ -1,9 +1,9 @@
 'use client';
 
 import { APP_SHORTCUTS } from '@/lib/view-shortcuts';
+import { openHelp } from '@/lib/help';
 import React, { useEffect, useMemo, useState } from 'react';
 import ExternalRelinkDialog from './ExternalRelinkDialog';
-import WorkspaceHealthDialog from './WorkspaceHealthDialog';
 import {
   Check,
   CheckCircle2,
@@ -159,7 +159,7 @@ function ProvidersPane() {
   return (
     <div className="settings-section">
       <h2>AI providers</h2>
-      <p className="muted">AI features are optional. Your keys are stored only on this computer and requests go directly to the provider you choose.</p>
+      <p className="muted">AI features are optional. Your keys are stored only on this computer and requests go directly to the provider you choose. <button type="button" className="link-btn" onClick={() => openHelp('privacy')}>Where files and keys are stored</button></p>
 
       <div className={cn('status-row', ollama ? 'status-ok' : 'status-off')}>
         {ollama === null ? <Loader2 size={14} className="spin" /> : ollama ? <Wifi size={14} /> : <WifiOff size={14} />}
@@ -177,6 +177,7 @@ function ProvidersPane() {
                 <button
                   type="button"
                   className="icon-btn"
+                  aria-label={provider.active ? 'Default model' : 'Make default model'}
                   onClick={async () => {
                     try {
                       setProviders(await setDefaultAIProvider(provider.type, provider.model));
@@ -199,7 +200,7 @@ function ProvidersPane() {
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void test(provider.id)} disabled={testing !== null}>
                   {testing === provider.id ? <Loader2 size={13} className="spin" /> : <PlugZap size={13} />} Test
                 </button>
-                <button type="button" className="icon-btn icon-btn-danger" onClick={() => void remove(provider)} title="Remove">
+                <button type="button" className="icon-btn icon-btn-danger" onClick={() => void remove(provider)} title="Remove" aria-label="Remove">
                   <Trash2 size={15} />
                 </button>
               </div>
@@ -270,7 +271,6 @@ function DataPane() {
   const [dataDir, setDataDir] = useState('');
   const [busy, setBusy] = useState<'export' | 'import' | 'snapshot' | null>(null);
   const [relinkOpen, setRelinkOpen] = useState(false);
-  const [healthOpen, setHealthOpen] = useState(false);
   const [includeExternal, setIncludeExternal] = useState(false);
   const autoSnapshots = useSettings((state) => state.autoSnapshots);
   const noteFolder = useSettings((state) => state.noteFolder);
@@ -399,10 +399,11 @@ function DataPane() {
   return (
     <div className="settings-section">
       <h2>Data & backup</h2>
+      <p className="muted"><button type="button" className="link-btn" onClick={() => openHelp('backup')}>Backup &amp; restore guide</button> · <button type="button" className="link-btn" onClick={() => openHelp('files')}>How external files work</button></p>
       <div className="settings-card">
         <h3>Workspace health</h3>
         <p className="muted">Check the active workspace for missing external files, unregistered canvas references, and files shared with other workspaces.</p>
-        <button type="button" className="btn btn-secondary" onClick={() => setHealthOpen(true)}>
+        <button type="button" className="btn btn-secondary" onClick={() => window.dispatchEvent(new CustomEvent('annotate:show-workspace-health'))}>
           <CheckCircle2 size={15} /> Check workspace
         </button>
       </div>
@@ -411,7 +412,7 @@ function DataPane() {
         <p className="muted">App-managed data (canvas layouts, flashcards, books, exams and settings) lives here. Notes and captures are usually kept in folders you choose, and are referenced in place — never copied into app storage.</p>
         <div className="path-row">
           <code>{dataDir || '…'}</code>
-          <button type="button" className="icon-btn" onClick={() => void copyText(dataDir).then((ok) => ok && toast.success('Path copied'))} title="Copy path">
+          <button type="button" className="icon-btn" onClick={() => void copyText(dataDir).then((ok) => ok && toast.success('Path copied'))} title="Copy path" aria-label="Copy path">
             <Copy size={14} />
           </button>
         </div>
@@ -481,7 +482,6 @@ function DataPane() {
         </button>
       </div>
       <ExternalRelinkDialog open={relinkOpen} onClose={() => setRelinkOpen(false)} />
-      <WorkspaceHealthDialog open={healthOpen} onClose={() => setHealthOpen(false)} />
     </div>
   );
 }

@@ -2,8 +2,8 @@
 
 import React, { memo, useEffect, useState } from 'react';
 import { ImageOff, Loader2 } from 'lucide-react';
-import { readFileBytes } from '@/lib/tauri-commands';
-import { extensionOf } from '@/lib/utils';
+import { readExternalFileBytes, readFileBytes } from '@/lib/tauri-commands';
+import { extensionOf, isExternalPath } from '@/lib/utils';
 
 const MIME: Record<string, string> = {
   png: 'image/png',
@@ -16,8 +16,8 @@ const MIME: Record<string, string> = {
   avif: 'image/avif',
 };
 
-/** Renders a captured image from an app-owned workspace path directly. */
-function CardImage({ path, alt, caption }: { path: string; alt: string; caption?: string }) {
+/** Renders a captured image from workspace storage or a user-chosen external folder. */
+function CardImage({ path, alt, caption, onOpen }: { path: string; alt: string; caption?: string; onOpen?: () => void }) {
   const [url, setUrl] = useState<string | null>(null);
   const [error, setError] = useState(false);
 
@@ -26,7 +26,8 @@ function CardImage({ path, alt, caption }: { path: string; alt: string; caption?
     let objectUrl: string | null = null;
     setUrl(null);
     setError(false);
-    readFileBytes(path)
+    const reader = isExternalPath(path) ? readExternalFileBytes : readFileBytes;
+    reader(path)
       .then((bytes) => {
         if (cancelled) return;
         objectUrl = URL.createObjectURL(new Blob([bytes as BlobPart], { type: MIME[extensionOf(path)] ?? 'image/png' }));
@@ -55,9 +56,14 @@ function CardImage({ path, alt, caption }: { path: string; alt: string; caption?
       </div>
     );
   }
+  const image = <img className="card-image" src={url} alt={alt} />;
   return (
     <div className="card-image-wrap">
-      <img className="card-image" src={url} alt={alt} />
+      {onOpen ? (
+        <button type="button" className="card-image-button" onClick={onOpen} data-no-drag title="Open the source page" aria-label="Open the source page">
+          {image}
+        </button>
+      ) : image}
       {caption && <span className="card-image-caption">{caption}</span>}
     </div>
   );

@@ -53,7 +53,6 @@ import {
   renameFile,
   resourceTypeFor,
   revealInExplorer,
-  resolveNoteFolder,
 } from '@/lib/workspace-actions';
 import { cn, formatBytes, formatRelativeTime, isExternalPath, stripExtension } from '@/lib/utils';
 
@@ -151,7 +150,6 @@ export default function LibraryTab() {
   const fileMeta = activeScope?.fileMeta ?? EMPTY_FILE_META;
   const collections = activeScope?.collections ?? EMPTY_COLLECTIONS;
   const { toggleFileStar, setFileMeta, createCollection, updateCollection, deleteCollection, renameTagEverywhere, removeTagEverywhere } = useSettings.getState();
-  const firstRunSeen = useSettings((state) => state.firstRunSeen);
   const resources = useCanvas((state) => activeWorkspace(state).resources);
   const openSet = useMemo(() => new Set(resources.map((r) => r.filePath).filter((p): p is string => Boolean(p))), [resources]);
   const setView = useApp((state) => state.setView);
@@ -403,13 +401,13 @@ export default function LibraryTab() {
           </p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => void refresh()} title="Refresh">
+          <button type="button" className="btn btn-ghost" onClick={() => void refresh()} title="Refresh" aria-label="Refresh">
             <RefreshCw size={15} className={loading ? 'spin' : undefined} />
           </button>
           <button
             type="button"
             className="btn btn-ghost"
-            title="Compile notes, highlights and bibliography into one report"
+            title="Compile notes, highlights and bibliography into one report" aria-label="Compile notes, highlights and bibliography into one report"
             onClick={() => setCompileOpen(true)}
           >
             <BookText size={15} /> Compile
@@ -417,7 +415,7 @@ export default function LibraryTab() {
           <button
             type="button"
             className="btn btn-ghost"
-            title="Knowledge graph — see what links to what"
+            title="Knowledge graph — see what links to what" aria-label="Knowledge graph — see what links to what"
             onClick={() => useGraph.getState().show()}
           >
             <Network size={15} /> Graph
@@ -425,7 +423,7 @@ export default function LibraryTab() {
           <button
             type="button"
             className="btn btn-ghost"
-            title="Open the Inbox board where quick captures land"
+            title="Open the Inbox board where quick captures land" aria-label="Open the Inbox board where quick captures land"
             onClick={() => openInboxSection()}
           >
             <Inbox size={15} /> Inbox
@@ -465,7 +463,7 @@ export default function LibraryTab() {
         <button
           type="button"
           className="btn btn-ghost library-search-contents"
-          title="Search inside notes, PDFs and books (⌘K / Ctrl+K)"
+          title="Search inside notes, PDFs and books (⌘K / Ctrl+K)" aria-label="Search inside notes, PDFs and books (⌘K / Ctrl+K)"
           onClick={() => useSearch.getState().show()}
         >
           <TextSearch size={15} /> Search contents <kbd>⌘K</kbd>
@@ -510,12 +508,12 @@ export default function LibraryTab() {
             </button>
           ))}
           {filtersActive && (
-            <button type="button" className="facet-chip facet-chip-action" onClick={() => void saveCurrentSearch()} title="Save the current filters as a collection">
+            <button type="button" className="facet-chip facet-chip-action" onClick={() => void saveCurrentSearch()} title="Save the current filters as a collection" aria-label="Save the current filters as a collection">
               Save this search
             </button>
           )}
           {activeCollection && (
-            <button type="button" className="facet-chip facet-chip-clear" onClick={clearCollection} title="Stop using this collection">
+            <button type="button" className="facet-chip facet-chip-clear" onClick={clearCollection} title="Stop using this collection" aria-label="Stop using this collection">
               <X size={11} /> Clear
             </button>
           )}
@@ -567,19 +565,6 @@ export default function LibraryTab() {
         </div>
       )}
 
-      {!firstRunSeen && (
-        <div className="settings-card">
-          <h3>Welcome to Annotate Studio</h3>
-          <p className="muted">Your files stay where they are — the library only references them. Pick a notes folder for captures, or look at the keyboard shortcuts to get around.</p>
-          <div className="page-actions">
-            <button type="button" className="btn btn-primary" onClick={() => void resolveNoteFolder().then((folder) => { if (folder) useSettings.getState().update({ noteFolder: folder }); })}>
-              <FolderOpen size={14} /> Choose notes folder
-            </button>
-            <button type="button" className="btn btn-ghost" onClick={() => window.dispatchEvent(new Event('annotate:show-shortcuts'))}>See shortcuts</button>
-            <button type="button" className="btn btn-ghost" onClick={() => useSettings.getState().dismissFirstRun()}>Got it</button>
-          </div>
-        </div>
-      )}
       {visible.length === 0 ? (
         <div className="empty-state">
           <FolderOpen size={40} strokeWidth={1.4} />
@@ -672,7 +657,7 @@ export default function LibraryTab() {
                     onClick={(event) => {
                       if (!allWorkspaces) openContextMenu(event, menuFor(file));
                     }}
-                    title="More actions"
+                    title="More actions" aria-label="More actions"
                   >
                     <MoreHorizontal size={16} />
                   </button>

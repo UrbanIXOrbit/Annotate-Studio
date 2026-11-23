@@ -6,11 +6,13 @@ import TitleBar from '@/components/layout/TitleBar';
 import Sidebar from '@/components/layout/Sidebar';
 import Toaster from '@/components/ui/Toaster';
 import HelpDialog from '@/components/ui/HelpDialog';
+import FirstRunDialog from '@/components/ui/FirstRunDialog';
 import DialogHost from '@/components/ui/DialogHost';
 import ContextMenuHost from '@/components/ui/ContextMenu';
 import GlobalSearchDialog from '@/components/search/GlobalSearchDialog';
 import GraphView from '@/components/graph/GraphView';
 import ScratchCaptureDialog from '@/components/canvas/ScratchCaptureDialog';
+import WorkspaceHealthDialog from '@/components/study/WorkspaceHealthDialog';
 import { useAppEngines } from '@/components/app/useAppEngines';
 import { useApp } from '@/store/app';
 import { cn } from '@/lib/utils';
@@ -62,6 +64,8 @@ export default function Home() {
       <Toaster />
       <DialogHost />
       <HelpDialog />
+      <FirstRunDialog />
+      <WorkspaceHealthDialog />
       <GlobalSearchDialog />
       <GraphView />
       <ScratchCaptureDialog />

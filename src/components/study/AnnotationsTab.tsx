@@ -97,11 +97,11 @@ function AnnotationRow({ entry, onOpen }: { entry: AnnotationEntry; onOpen: () =
       </div>
       <div className="anno-item-actions">
         {(entry.text || entry.comment) && (
-          <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copy()} title="Copy text">
+          <button type="button" className="icon-btn icon-btn-sm" onClick={() => void copy()} title="Copy text" aria-label="Copy text">
             <Copy size={14} />
           </button>
         )}
-        <button type="button" className="icon-btn icon-btn-sm" onClick={onOpen} title="Open this page">
+        <button type="button" className="icon-btn icon-btn-sm" onClick={onOpen} title="Open this page" aria-label="Open this page">
           <ExternalLink size={14} />
         </button>
       </div>
@@ -302,7 +302,7 @@ export default function AnnotationsTab() {
           <p>{subtitle}</p>
         </div>
         <div className="page-actions">
-          <button type="button" className="btn btn-ghost" onClick={() => void scan(scannable, { force: true })} title="Re-read all PDFs and e-books" disabled={scanning}>
+          <button type="button" className="btn btn-ghost" onClick={() => void scan(scannable, { force: true })} title="Re-read all PDFs and e-books" aria-label="Re-read all PDFs and e-books" disabled={scanning}>
             <RefreshCw size={15} className={scanning ? 'spin' : undefined} />
           </button>
           {EXPORT_FORMATS.map((format) => (
@@ -423,7 +423,7 @@ export default function AnnotationsTab() {
                   </header>
                   {pages.map((group) => (
                     <div key={group.page} className="anno-page">
-                      <button type="button" className="anno-page-title" onClick={() => openGroup(book, group.entries)} title="Open this location">
+                      <button type="button" className="anno-page-title" onClick={() => openGroup(book, group.entries)} title="Open this location" aria-label="Open this location">
                         {locationLabel(book, group.page)} <ExternalLink size={12} />
                       </button>
                       <div className="anno-list">

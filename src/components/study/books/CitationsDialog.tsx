@@ -255,7 +255,7 @@ export function CitationsDialog({ open, onClose, fileIds }: CitationsDialogProps
               : `${checkedCount} of ${citatable.length} selected · ${withCitations.length} with citations${missingCheckedCount ? ` · ${missingCheckedCount} to generate` : ''}`}
           </span>
           {failedIds.length > 0 && bulk === null && (
-            <button type="button" className="btn btn-sm btn-secondary" onClick={retryFailed} title="Try again the books whose read or online check failed">
+            <button type="button" className="btn btn-sm btn-secondary" onClick={retryFailed} title="Try again the books whose read or online check failed" aria-label="Try again the books whose read or online check failed">
               <RotateCw size={13} />
               Retry failed ({failedIds.length})
             </button>
@@ -324,7 +324,7 @@ export function CitationsDialog({ open, onClose, fileIds }: CitationsDialogProps
             className="btn btn-sm btn-ghost"
             onClick={() => setChecked(new Set(citedIds))}
             disabled={!citedIds.length}
-            title="Select only books that already have a citation"
+            title="Select only books that already have a citation" aria-label="Select only books that already have a citation"
           >
             With citations
           </button>
@@ -372,7 +372,7 @@ export function CitationsDialog({ open, onClose, fileIds }: CitationsDialogProps
                       type="button"
                       className="btn btn-sm btn-ghost"
                       onClick={() => setAddCitationFileId(file.id)}
-                      title="Search online catalogues with title, author, ISBN or a pasted reference"
+                      title="Search online catalogues with title, author, ISBN or a pasted reference" aria-label="Search online catalogues with title, author, ISBN or a pasted reference"
                     >
                       <BookMarked size={13} />
                       {status === 'review' ? 'Review' : 'Add citation'}

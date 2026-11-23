@@ -24,6 +24,7 @@ const PHASE_LABEL: Record<PomodoroPhase, string> = {
   focus: 'Focus',
   shortBreak: 'Short break',
   longBreak: 'Long break',
+  custom: 'Custom',
 };
 
 let startup: Promise<void> | null = null;

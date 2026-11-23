@@ -43,7 +43,7 @@ export default function ModelPicker({ value, onChange, className, align = 'end' 
           if (!open) void refresh();
           setOpen((v) => !v);
         }}
-        title="Choose AI model"
+        title="Choose AI model" aria-label="Choose AI model"
       >
         <Sparkles size={12} />
         <span className="chip-button-label">{resolved ? resolved.model : 'No model'}</span>

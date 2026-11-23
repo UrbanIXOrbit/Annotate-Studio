@@ -618,19 +618,19 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
       )}
       <div className="pdf-toolbar" data-no-drag>
         <div className="pdf-tool-group">
-          <button ref={tocAnchor} type="button" className="tool-btn" onClick={() => setTocOpen((v) => !v)} title="Contents" disabled={toc.length === 0}>
+          <button ref={tocAnchor} type="button" className="tool-btn" onClick={() => setTocOpen((v) => !v)} title="Contents" aria-label="Contents" disabled={toc.length === 0}>
             <List size={14} />
           </button>
         </div>
         <div className="pdf-tool-group">
-          <button type="button" className="tool-btn" onClick={() => void view?.prev()} disabled={!view || atStart} title="Previous page">
+          <button type="button" className="tool-btn" onClick={() => void view?.prev()} disabled={!view || atStart} title="Previous page" aria-label="Previous page">
             <ChevronLeft size={14} />
           </button>
           <span className="book-progress" dir="auto">
             {percent}%
             {progress?.location ? <span className="book-progress-loc"> · loc {progress.location.current + 1}/{progress.location.total}</span> : null}
           </span>
-          <button type="button" className="tool-btn" onClick={() => void view?.next()} disabled={!view || atEnd} title="Next page">
+          <button type="button" className="tool-btn" onClick={() => void view?.next()} disabled={!view || atEnd} title="Next page" aria-label="Next page">
             <ChevronRight size={14} />
           </button>
         </div>
@@ -679,10 +679,10 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
           style={{ left: Math.min(Math.max(annotationMenu.x, Math.min(360, window.innerWidth / 2)), window.innerWidth - Math.min(360, window.innerWidth / 2)), top: annotationMenu.y + 48 < window.innerHeight ? annotationMenu.y : Math.max(8, annotationMenu.y - 80) }}
         >
           <div className="pdf-float-menu">
-            <button type="button" onClick={() => void copyText(annotationMenu.text)} title="Copy the highlighted text">
+            <button type="button" onClick={() => void copyText(annotationMenu.text)} title="Copy the highlighted text" aria-label="Copy the highlighted text">
               <Copy size={13} /> Copy
             </button>
-            <button type="button" className="pdf-float-primary" onClick={() => annotationToCanvas(annotationMenu)} title="Add this highlight to the canvas as a card">
+            <button type="button" className="pdf-float-primary" onClick={() => annotationToCanvas(annotationMenu)} title="Add this highlight to the canvas as a card" aria-label="Add this highlight to the canvas as a card">
               <StickyNote size={13} /> To canvas
             </button>
             <button
@@ -690,7 +690,7 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
               type="button"
               className="pdf-float-primary"
               onClick={() => annotationToNote(annotationMenu)}
-              title="Copy this highlight to a note"
+              title="Copy this highlight to a note" aria-label="Copy this highlight to a note"
               aria-haspopup="listbox"
               aria-expanded={annotationNoteOpen}
             >
@@ -706,29 +706,29 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
           style={{ left: Math.min(Math.max(selection.x, Math.min(360, window.innerWidth / 2)), window.innerWidth - Math.min(360, window.innerWidth / 2)), top: menuBelow + 48 < window.innerHeight ? menuBelow : menuTop }}
         >
           <div className="pdf-float-menu">
-            <button type="button" onClick={() => void copySelection()} title="Copy">
+            <button type="button" onClick={() => void copySelection()} title="Copy" aria-label="Copy">
               <Copy size={13} /> Copy
             </button>
-            <button type="button" onClick={() => annotateSelection('highlight')} title="Highlight">
+            <button type="button" onClick={() => annotateSelection('highlight')} title="Highlight" aria-label="Highlight">
               <Highlighter size={13} /> Highlight
             </button>
-            <button type="button" onClick={() => annotateSelection('underline')} title="Underline">
+            <button type="button" onClick={() => annotateSelection('underline')} title="Underline" aria-label="Underline">
               <PenLine size={13} /> Underline
             </button>
-            <button type="button" className="pdf-float-primary" onClick={sendToCanvas} title="Highlight and add as a card on the canvas">
+            <button type="button" className="pdf-float-primary" onClick={sendToCanvas} title="Highlight and add as a card on the canvas" aria-label="Highlight and add as a card on the canvas">
               <StickyNote size={13} /> To canvas
             </button>
-            <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={openNotePicker} title="Copy the selection to a note" aria-haspopup="listbox" aria-expanded={notePickerOpen}>
+            <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={openNotePicker} title="Copy the selection to a note" aria-label="Copy the selection to a note" aria-haspopup="listbox" aria-expanded={notePickerOpen}>
               <NotebookPen size={13} /> To note
             </button>
             <span className="pdf-float-divider" />
-            <button type="button" onClick={() => sendToAi('ask')} title="Ask the AI about this text">
+            <button type="button" onClick={() => sendToAi('ask')} title="Ask the AI about this text" aria-label="Ask the AI about this text">
               <MessageSquareText size={13} /> Ask AI
             </button>
-            <button type="button" onClick={() => sendToAi('explain')} title="Explain step by step">
+            <button type="button" onClick={() => sendToAi('explain')} title="Explain step by step" aria-label="Explain step by step">
               <BookOpenCheck size={13} /> Explain
             </button>
-            <button type="button" onClick={() => sendToAi('flashcards')} title="Create flashcards from the selection">
+            <button type="button" onClick={() => sendToAi('flashcards')} title="Create flashcards from the selection" aria-label="Create flashcards from the selection">
               Flashcards
             </button>
           </div>

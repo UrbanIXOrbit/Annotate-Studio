@@ -121,11 +121,11 @@ function AudiobookWindow({ resourceId }: { resourceId: string }) {
   return (
     <div className="audiobook-window">
       <div className="audiobook-player">
-        <button type="button" className="icon-btn icon-btn-sm" title="Previous track" disabled={activeIndex <= 0 || loading} onClick={() => goTo(activeIndex - 1)}>
+        <button type="button" className="icon-btn icon-btn-sm" title="Previous track" aria-label="Previous track" disabled={activeIndex <= 0 || loading} onClick={() => goTo(activeIndex - 1)}>
           <SkipBack size={15} />
         </button>
         <div ref={audioHostRef} className="audiobook-audio-host" />
-        <button type="button" className="icon-btn icon-btn-sm" title="Next track" disabled={activeIndex >= tracks.length - 1 || loading} onClick={() => goTo(activeIndex + 1)}>
+        <button type="button" className="icon-btn icon-btn-sm" title="Next track" aria-label="Next track" disabled={activeIndex >= tracks.length - 1 || loading} onClick={() => goTo(activeIndex + 1)}>
           <SkipForward size={15} />
         </button>
       </div>

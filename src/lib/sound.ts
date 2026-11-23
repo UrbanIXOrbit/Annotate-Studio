@@ -36,9 +36,14 @@ export function playChime(sound: PomodoroSound) {
   const now = ctx.currentTime + 0.02;
   switch (sound) {
     case 'bell':
-      tone(ctx, now, 1046, 'triangle', 1.2, 0.3);
-      tone(ctx, now, 1568, 'sine', 0.9, 0.12);
-      tone(ctx, now + 0.9, 1046, 'triangle', 1.2, 0.3);
+      // Inharmonic partials with a long decay read as a struck bell rather
+      // than a musical note. Two strikes, like a timer bell.
+      for (const strike of [now, now + 0.9]) {
+        tone(ctx, strike, 880, 'sine', 1.6, 0.28);
+        tone(ctx, strike, 880 * 2.76, 'sine', 1.1, 0.1);
+        tone(ctx, strike, 880 * 5.4, 'sine', 0.7, 0.05);
+        tone(ctx, strike, 880 * 8.9, 'sine', 0.45, 0.025);
+      }
       break;
     case 'chime':
       tone(ctx, now, 659, 'sine', 0.9);

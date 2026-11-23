@@ -10,7 +10,8 @@ import { useCanvas } from '@/store/canvas';
 import { useWorkspaceScopes, workspaceFileReferences } from '@/store/workspace-scopes';
 import { toast } from '@/store/toast';
 
-export default function WorkspaceHealthDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+export default function WorkspaceHealthDialog() {
+  const [open, setOpen] = useState(false);
   const activeWorkspaceId = useCanvas((state) => state.activeWorkspaceId);
   const workspaces = useCanvas((state) => state.workspaces);
   const scopes = useWorkspaceScopes((state) => state.scopes);
@@ -18,6 +19,12 @@ export default function WorkspaceHealthDialog({ open, onClose }: { open: boolean
   const scope = scopes[activeWorkspaceId];
   const [missing, setMissing] = useState<string[]>([]);
   const [checking, setChecking] = useState(false);
+
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener('annotate:show-workspace-health', show);
+    return () => window.removeEventListener('annotate:show-workspace-health', show);
+  }, []);
 
   const canvasPaths = useMemo(
     () => [...new Set(workspace?.resources.map((resource) => resource.filePath).filter((path): path is string => !!path) ?? [])],
@@ -66,10 +73,10 @@ export default function WorkspaceHealthDialog({ open, onClose }: { open: boolean
   return (
     <Dialog
       open={open}
-      onClose={onClose}
+      onClose={() => setOpen(false)}
       title={`Workspace health${workspace ? ` — ${workspace.name}` : ''}`}
       width={620}
-      footer={<button type="button" className="btn btn-primary" onClick={onClose}>Done</button>}
+      footer={<button type="button" className="btn btn-primary" onClick={() => setOpen(false)}>Done</button>}
     >
       <p className="muted">Checks references only. It never moves, copies, or deletes your files.</p>
       {issueCount === 0 ? (

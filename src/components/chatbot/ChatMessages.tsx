@@ -78,11 +78,11 @@ const MessageBubble = memo(function MessageBubble({
         )}
         <div className="chat-bubble-actions">
           {message.error ? (
-            <button type="button" onClick={() => onRetry(message.id)} title="Try again">
+            <button type="button" onClick={() => onRetry(message.id)} title="Try again" aria-label="Try again">
               <RotateCcw size={12} /> Retry
             </button>
           ) : (
-            <button type="button" onClick={() => void copyText(message.content).then(setCopied)} title="Copy">
+            <button type="button" onClick={() => void copyText(message.content).then(setCopied)} title="Copy" aria-label="Copy">
               {copied ? <Check size={12} /> : <Copy size={12} />} {copied ? 'Copied' : 'Copy'}
             </button>
           )}

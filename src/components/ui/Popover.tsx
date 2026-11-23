@@ -3,6 +3,7 @@
 import React, { useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import Portal, { pushEscapeHandler } from './Portal';
 import { cn } from '@/lib/utils';
+import { focusFirstMenuItem, useKeyboardMenu } from '@/lib/use-keyboard-menu';
 
 interface PopoverProps {
   anchorRef: RefObject<HTMLElement | null>;
@@ -19,6 +20,7 @@ export default function Popover({ anchorRef, open, onClose, children, align = 's
   const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  useKeyboardMenu(ref, open);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -36,13 +38,17 @@ export default function Popover({ anchorRef, open, onClose, children, align = 's
       setPosition({ left, top });
     };
     place();
-    const frame = requestAnimationFrame(place);
+    const frame = requestAnimationFrame(() => {
+      place();
+      focusFirstMenuItem(ref.current);
+    });
     return () => cancelAnimationFrame(frame);
   }, [open, anchorRef, align]);
 
   useEffect(() => {
     if (!open) return;
     const release = pushEscapeHandler(() => closeRef.current());
+    const previous = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const onPointer = (event: PointerEvent) => {
       const target = event.target as Node;
       if (ref.current?.contains(target) || anchorRef.current?.contains(target)) return;
@@ -55,6 +61,8 @@ export default function Popover({ anchorRef, open, onClose, children, align = 's
       release();
       window.removeEventListener('pointerdown', onPointer, true);
       window.removeEventListener('resize', onResize);
+      if (previous?.isConnected && !ref.current?.contains(previous)) previous.focus();
+      else anchorRef.current?.focus();
     };
   }, [open, anchorRef]);
 

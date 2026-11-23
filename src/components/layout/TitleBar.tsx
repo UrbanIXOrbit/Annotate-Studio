@@ -16,7 +16,7 @@ function PomodoroChip() {
   if (status === 'idle') return null;
   return (
     <div className={cn('titlebar-chip', phase === 'focus' ? 'chip-focus' : 'chip-break')}>
-      <button type="button" onClick={() => setView('pomodoro')} title="Open Pomodoro">
+      <button type="button" onClick={() => setView('pomodoro')} title="Open Pomodoro" aria-label="Open Pomodoro">
         <Timer size={12} />
         <span>{formatDuration(remaining)}</span>
       </button>
@@ -50,7 +50,7 @@ export default function TitleBar() {
             className={allWorkspaces ? undefined : 'active'}
             aria-pressed={!allWorkspaces}
             onClick={() => setAllWorkspaces(false)}
-            title="Show only this workspace's items"
+            title="Show only this workspace's items" aria-label="Show only this workspace's items"
           >
             This workspace
           </button>
@@ -59,7 +59,7 @@ export default function TitleBar() {
             className={allWorkspaces ? 'active' : undefined}
             aria-pressed={allWorkspaces}
             onClick={() => setAllWorkspaces(true)}
-            title="Show items from all workspaces (read-only)"
+            title="Show items from all workspaces (read-only)" aria-label="Show items from all workspaces (read-only)"
           >
             All workspaces
           </button>
@@ -71,7 +71,7 @@ export default function TitleBar() {
         type="button"
         className="tool-btn"
         onClick={() => window.dispatchEvent(new Event('annotate:show-shortcuts'))}
-        title="Keyboard shortcuts (?)"
+        title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts (?)"
       >
         ?
       </button>

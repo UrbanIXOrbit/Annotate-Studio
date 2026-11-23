@@ -11034,7 +11034,6 @@ input[type='checkbox'] {
 }
 
 .card-image-wrap {
-  position: relative;
   margin: 12px;
 }
 
@@ -11043,19 +11042,27 @@ input[type='checkbox'] {
   margin: 0;
 }
 
+.card-image-button {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  cursor: pointer;
+}
+
+.card-image-button:hover .card-image {
+  filter: brightness(1.06);
+}
+
 .card-image-caption {
-  position: absolute;
-  left: 0;
-  bottom: 0;
-  padding: 3px 7px;
-  border-radius: var(--radius-xs) 0 0 0;
-  background: rgba(0, 0, 0, 0.6);
-  color: #fff;
-  font-size: 10px;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  display: block;
+  margin-top: 4px;
+  color: var(--text-muted);
+  font-size: 10.5px;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
 }
 
 /* Recent-activity panel on the canvas. */
@@ -11224,4 +11231,298 @@ input[type='checkbox'] {
 .book-origin-external {
   background: color-mix(in srgb, var(--accent) 18%, transparent);
   color: var(--text-secondary);
+}
+
+/* Workspace identity, archiving and health entry point. */
+.workspace-marker {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  color: #fff;
+  flex: none;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--bg-card) 70%, transparent);
+}
+
+.archived-row {
+  opacity: 0.7;
+}
+
+.rotated-left {
+  transform: rotate(-90deg);
+}
+
+.workspace-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 4px;
+}
+
+.workspace-form .textarea {
+  height: auto;
+  min-height: 72px;
+  padding: 8px 11px;
+  resize: vertical;
+  line-height: 1.5;
+}
+
+.workspace-icon-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 4px;
+}
+
+.workspace-icon-choice {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.workspace-icon-choice:hover {
+  border-color: var(--primary);
+}
+
+.workspace-icon-choice.active {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 14%, var(--bg-card));
+}
+
+.workspace-color-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.workspace-color-choice {
+  width: 22px;
+  height: 22px;
+  border: 2px solid transparent;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.workspace-color-choice:hover {
+  transform: scale(1.1);
+}
+
+.workspace-color-choice.active {
+  border-color: var(--text-primary);
+  box-shadow: 0 0 0 2px var(--bg-card) inset;
+}
+
+/* Keyboard focus for controls that previously suppressed the global outline. */
+.page-input:focus-visible,
+.chat-input-row textarea:focus-visible,
+.flip-card:focus-visible,
+.folder-edit-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* Help topics: compact topic rail plus a scrollable content pane. */
+.help-layout {
+  display: grid;
+  grid-template-columns: 168px minmax(0, 1fr);
+  gap: 16px;
+  min-height: 340px;
+  max-height: min(520px, calc(100vh - 180px));
+}
+
+.help-topics {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-right: 10px;
+  border-right: 1px solid var(--border);
+  overflow-y: auto;
+}
+
+.help-topic {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: none;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.help-topic:hover {
+  background: var(--bg-elevated);
+}
+
+.help-topic.active {
+  background: color-mix(in srgb, var(--primary) 14%, transparent);
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.help-content {
+  overflow-y: auto;
+  padding-right: 4px;
+}
+
+.link-btn {
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--primary);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.help-steps {
+  margin: 4px 0;
+  padding-left: 20px;
+  color: var(--text-secondary);
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+
+.help-steps li {
+  margin-bottom: 6px;
+}
+
+.help-steps strong {
+  color: var(--text-primary);
+}
+
+.help-location-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.help-location-table th,
+.help-location-table td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  vertical-align: top;
+}
+
+.help-location-table th {
+  width: 45%;
+  color: var(--text-primary);
+  font-weight: 600;
+}
+
+.help-location-table td {
+  color: var(--text-secondary);
+}
+
+/* First-run guided setup. */
+.first-run-body {
+  padding: 8px 2px 4px;
+}
+
+.first-run-dots {
+  display: flex;
+  gap: 6px;
+  margin-bottom: 18px;
+}
+
+.first-run-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  font-weight: 600;
+}
+
+.first-run-dot.active {
+  background: var(--primary);
+  color: #fff;
+}
+
+.first-run-dot.done {
+  background: color-mix(in srgb, var(--primary) 22%, transparent);
+  color: var(--primary);
+}
+
+.first-run-step {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-height: 172px;
+  color: var(--primary);
+}
+
+.first-run-step h3 {
+  margin: 0;
+  color: var(--text-primary);
+  font-size: 16px;
+}
+
+.first-run-step p {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  line-height: 1.6;
+}
+
+.first-run-path {
+  max-width: 100%;
+  padding: 5px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.first-run-nav {
+  display: flex;
+  gap: 6px;
+}
+
+/* One-off custom Pomodoro duration. */
+.pomodoro-custom-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 0 0 16px;
+  font-size: 12px;
+}
+
+.pomodoro-custom-row .input {
+  width: 82px;
+}
+
+/* Keep workspace actions reachable when many workspaces exist. */
+.workspace-list {
+  max-height: 300px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  flex: none;
+}
+
+.workspace-list-archived {
+  max-height: 200px;
 }

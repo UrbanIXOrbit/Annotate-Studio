@@ -46,7 +46,7 @@ export default function LessonView({ lesson, onChange, onAsk, onStop }: LessonVi
           </small>
           <strong dir="auto">{lesson.topic}</strong>
         </div>
-        <button type="button" className="icon-btn" onClick={() => onChange(null)} title="Close lesson">
+        <button type="button" className="icon-btn" onClick={() => onChange(null)} title="Close lesson" aria-label="Close lesson">
           <X size={15} />
         </button>
       </div>
@@ -93,11 +93,11 @@ export default function LessonView({ lesson, onChange, onAsk, onStop }: LessonVi
           }}
         />
         {lesson.asking ? (
-          <button type="button" className="send-btn send-btn-stop" onClick={onStop} title="Stop">
+          <button type="button" className="send-btn send-btn-stop" onClick={onStop} title="Stop" aria-label="Stop">
             <X size={14} />
           </button>
         ) : (
-          <button type="button" className="send-btn" onClick={ask} disabled={!question.trim()} title="Ask">
+          <button type="button" className="send-btn" onClick={ask} disabled={!question.trim()} title="Ask" aria-label="Ask">
             <Send size={14} />
           </button>
         )}

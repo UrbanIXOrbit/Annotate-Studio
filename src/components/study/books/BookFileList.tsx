@@ -824,7 +824,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
             className="btn btn-sm btn-ghost"
             onClick={handleVerify}
             disabled={verifying || Object.keys(libraryFiles).length === 0}
-            title="Check every referenced file against the disk and flag the missing ones"
+            title="Check every referenced file against the disk and flag the missing ones" aria-label="Check every referenced file against the disk and flag the missing ones"
           >
             <FileQuestion size={14} className={verifying ? 'btn-spin' : undefined} />
             {verifying ? 'Checking…' : 'Verify'}
@@ -833,7 +833,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
             type="button"
             className="btn btn-sm btn-ghost"
             onClick={() => void handleImportBibtex()}
-            title="Import a Zotero-exported .bib file and match its entries to files in this project"
+            title="Import a Zotero-exported .bib file and match its entries to files in this project" aria-label="Import a Zotero-exported .bib file and match its entries to files in this project"
           >
             <BookMarked size={14} />
             Import .bib
@@ -843,7 +843,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
             className="btn btn-sm btn-primary"
             onClick={handleImport}
             disabled={importing}
-            title="Add files to this project — they are referenced in place, never copied"
+            title="Add files to this project — they are referenced in place, never copied" aria-label="Add files to this project — they are referenced in place, never copied"
           >
             {importing ? <Upload size={14} className="btn-spin" /> : <Plus size={14} />}
             {importing ? 'Adding…' : 'Add files'}
@@ -864,7 +864,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
             type="button"
             className="btn btn-sm btn-ghost"
             onClick={() => copyToClipboard(selectedFileIds)}
-            title="Copy — then paste (⌘/Ctrl+V) or drop with Alt into any folder or project"
+            title="Copy — then paste (⌘/Ctrl+V) or drop with Alt into any folder or project" aria-label="Copy — then paste (⌘/Ctrl+V) or drop with Alt into any folder or project"
           >
             <Copy size={14} />
             Copy
@@ -873,7 +873,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
             type="button"
             className="btn btn-sm btn-ghost"
             onClick={() => cutToClipboard(selectedFileIds)}
-            title="Cut — then paste (⌘/Ctrl+V) or drop into any folder or project"
+            title="Cut — then paste (⌘/Ctrl+V) or drop into any folder or project" aria-label="Cut — then paste (⌘/Ctrl+V) or drop into any folder or project"
           >
             <Scissors size={14} />
             Cut
@@ -889,7 +889,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
                 }),
               )
             }
-            title="Get and export citations for the selected books"
+            title="Get and export citations for the selected books" aria-label="Get and export citations for the selected books"
           >
             <BookMarked size={14} />
             Citations
@@ -897,7 +897,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
           <button
             type="button"
             className="btn btn-sm btn-danger-text"
-            title="Remove selection (⌫)"
+            title="Remove selection (⌫)" aria-label="Remove selection (⌫)"
             onClick={async () => {
               if (
                 await appConfirm(

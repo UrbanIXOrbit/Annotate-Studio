@@ -165,7 +165,7 @@ export default function ExamsTab() {
                         { label: 'Delete…', icon: <Trash2 size={13} />, danger: true, onSelect: () => void remove(exam) },
                       ])
                     }
-                    title="More"
+                    title="More" aria-label="More"
                   >
                     <MoreHorizontal size={15} />
                   </button>

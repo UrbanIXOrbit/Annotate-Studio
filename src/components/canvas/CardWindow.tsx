@@ -49,6 +49,7 @@ function CardWindow({ id }: { id: string }) {
           path={card.imagePath}
           alt={`Capture from ${source?.title ?? 'PDF'}`}
           caption={source ? `Page ${source.page} · ${source.title}` : undefined}
+          onOpen={source ? () => openCardSource(source) : undefined}
         />
       )}
       <textarea

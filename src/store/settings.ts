@@ -16,6 +16,8 @@ export interface PomodoroSettings {
   focusMinutes: number;
   shortBreakMinutes: number;
   longBreakMinutes: number;
+  /** Default length of the one-off custom timer, in minutes (fractional allowed). */
+  customMinutes: number;
   longBreakEvery: number;
   autoStartBreaks: boolean;
   autoStartFocus: boolean;
@@ -89,6 +91,7 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
     focusMinutes: 25,
     shortBreakMinutes: 5,
     longBreakMinutes: 15,
+    customMinutes: 45,
     longBreakEvery: 4,
     autoStartBreaks: true,
     autoStartFocus: false,
@@ -219,6 +222,7 @@ function sanitize(raw: unknown): PersistedSettings {
       focusMinutes: number(pomodoroRaw.focusMinutes, defaults.pomodoro.focusMinutes, 1, 180),
       shortBreakMinutes: number(pomodoroRaw.shortBreakMinutes, defaults.pomodoro.shortBreakMinutes, 1, 60),
       longBreakMinutes: number(pomodoroRaw.longBreakMinutes, defaults.pomodoro.longBreakMinutes, 1, 120),
+      customMinutes: number(pomodoroRaw.customMinutes, defaults.pomodoro.customMinutes, 5 / 60, 240),
       longBreakEvery: number(pomodoroRaw.longBreakEvery, defaults.pomodoro.longBreakEvery, 2, 12),
       autoStartBreaks: bool(pomodoroRaw.autoStartBreaks, defaults.pomodoro.autoStartBreaks),
       autoStartFocus: bool(pomodoroRaw.autoStartFocus, defaults.pomodoro.autoStartFocus),

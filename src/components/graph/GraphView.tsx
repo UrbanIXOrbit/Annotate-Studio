@@ -201,7 +201,7 @@ export default function GraphView() {
                 {KIND_META[kind].icon} {KIND_META[kind].label}
               </button>
             ))}
-            <button type="button" className="active" title="Unresolved links (dashed)">
+            <button type="button" className="active" title="Unresolved links (dashed)" aria-label="Unresolved links (dashed)">
               <Ghost size={13} /> Phantoms
             </button>
           </div>
@@ -215,10 +215,10 @@ export default function GraphView() {
             )}
           </span>
           <div className="graph-zoom">
-            <button type="button" className="icon-btn" onClick={() => zoomBy(0.85)} title="Zoom out">
+            <button type="button" className="icon-btn" onClick={() => zoomBy(0.85)} title="Zoom out" aria-label="Zoom out">
               <ZoomOut size={14} />
             </button>
-            <button type="button" className="icon-btn" onClick={() => zoomBy(1.15)} title="Zoom in">
+            <button type="button" className="icon-btn" onClick={() => zoomBy(1.15)} title="Zoom in" aria-label="Zoom in">
               <ZoomIn size={14} />
             </button>
           </div>

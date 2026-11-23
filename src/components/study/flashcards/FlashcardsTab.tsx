@@ -65,7 +65,7 @@ function CollectionItem({
       <div className="side-item-trailing">
         {due > 0 ? <span className="count-badge count-badge-due">{due}</span> : <span className="count-badge">{count}</span>}
         {onMenu && (
-          <button type="button" className="icon-btn icon-btn-sm side-item-menu" onClick={onMenu} title="Collection actions">
+          <button type="button" className="icon-btn icon-btn-sm side-item-menu" onClick={onMenu} title="Collection actions" aria-label="Collection actions">
             <MoreHorizontal size={14} />
           </button>
         )}
@@ -254,7 +254,7 @@ export default function FlashcardsTab() {
       <aside className="side-panel">
         <div className="side-panel-header">
           <span>Collections</span>
-          <button type="button" className="icon-btn" onClick={() => void createCollection()} title="New collection">
+          <button type="button" className="icon-btn" onClick={() => void createCollection()} title="New collection" aria-label="New collection">
             <Plus size={15} />
           </button>
         </div>

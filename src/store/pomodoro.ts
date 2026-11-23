@@ -1,7 +1,9 @@
 import { create } from 'zustand';
-import { useSettings, type PomodoroSettings } from './settings';
+import { useSettings } from './settings';
+import { clampCustomSeconds, phaseSeconds as phaseSecondsFromTiming, type PomodoroPhase } from '@/lib/pomodoro-timing';
 
-export type PomodoroPhase = 'focus' | 'shortBreak' | 'longBreak';
+export { phaseSeconds, type PomodoroPhase } from '@/lib/pomodoro-timing';
+
 export type PomodoroStatus = 'idle' | 'running' | 'paused';
 
 export interface PhaseCompletion {
@@ -16,6 +18,10 @@ interface PomodoroStore {
   status: PomodoroStatus;
   endsAt: number | null;
   remaining: number;
+  /** One-off custom timer length; falls back to the saved default until changed. */
+  customSeconds: number;
+  /** True once the user set a one-off duration; saved defaults stop overriding it. */
+  customOverridden: boolean;
   focusStreak: number;
   completedToday: number;
   day: string;
@@ -26,20 +32,16 @@ interface PomodoroStore {
   skip: () => PhaseCompletion | null;
   tick: (now?: number) => PhaseCompletion | null;
   syncDuration: () => void;
+  setCustomSeconds: (seconds: number) => void;
+  syncCustomDefault: () => void;
   seedCompletedToday: (count: number) => void;
-}
-
-export function phaseSeconds(phase: PomodoroPhase, settings: PomodoroSettings): number {
-  const minutes =
-    phase === 'focus' ? settings.focusMinutes : phase === 'shortBreak' ? settings.shortBreakMinutes : settings.longBreakMinutes;
-  return Math.round(minutes * 60);
 }
 
 export function today(): string {
   return new Date().toDateString();
 }
 
-function settings(): PomodoroSettings {
+function settings() {
   return useSettings.getState().pomodoro;
 }
 
@@ -47,11 +49,14 @@ export const usePomodoro = create<PomodoroStore>((set, get) => {
   const advance = (completedPhase: PomodoroPhase, fullDuration: boolean): PhaseCompletion => {
     const config = settings();
     const state = get();
+    const duration = (phase: PomodoroPhase) => phaseSecondsFromTiming(phase, config, state.customSeconds);
     const sameDay = state.day === today();
     let focusStreak = state.focusStreak;
     let completedToday = sameDay ? state.completedToday : 0;
     let next: PomodoroPhase;
-    if (completedPhase === 'focus') {
+    if (completedPhase === 'custom') {
+      next = 'focus';
+    } else if (completedPhase === 'focus') {
       // Skipping a session must not move the long-break streak forward.
       if (fullDuration) {
         completedToday += 1;
@@ -63,7 +68,7 @@ export const usePomodoro = create<PomodoroStore>((set, get) => {
       if (completedPhase === 'longBreak') focusStreak = 0;
     }
     const autoStart = next === 'focus' ? config.autoStartFocus : config.autoStartBreaks;
-    const seconds = phaseSeconds(next, config);
+    const seconds = duration(next);
     set({
       phase: next,
       status: autoStart ? 'running' : 'idle',
@@ -73,20 +78,22 @@ export const usePomodoro = create<PomodoroStore>((set, get) => {
       completedToday,
       day: today(),
     });
-    return { phase: completedPhase, next, durationSeconds: phaseSeconds(completedPhase, config), autoStarted: autoStart };
+    return { phase: completedPhase, next, durationSeconds: duration(completedPhase), autoStarted: autoStart };
   };
 
   return {
     phase: 'focus',
     status: 'idle',
     endsAt: null,
-    remaining: phaseSeconds('focus', settings()),
+    remaining: phaseSecondsFromTiming('focus', settings()),
+    customSeconds: clampCustomSeconds(settings().customMinutes * 60),
+    customOverridden: false,
     focusStreak: 0,
     completedToday: 0,
     day: today(),
     start: (phase) => {
       const target = phase ?? get().phase;
-      const seconds = phaseSeconds(target, settings());
+      const seconds = phaseSecondsFromTiming(target, settings(), get().customSeconds);
       set({ phase: target, status: 'running', endsAt: Date.now() + seconds * 1000, remaining: seconds });
     },
     pause: () => {
@@ -101,7 +108,7 @@ export const usePomodoro = create<PomodoroStore>((set, get) => {
     },
     reset: () => {
       const phase = get().phase;
-      set({ status: 'idle', endsAt: null, remaining: phaseSeconds(phase, settings()) });
+      set({ status: 'idle', endsAt: null, remaining: phaseSecondsFromTiming(phase, settings(), get().customSeconds) });
     },
     skip: () => {
       const { phase, status } = get();
@@ -118,7 +125,26 @@ export const usePomodoro = create<PomodoroStore>((set, get) => {
     },
     syncDuration: () => {
       const { status, phase } = get();
-      if (status === 'idle') set({ remaining: phaseSeconds(phase, settings()) });
+      if (status === 'idle') set({ remaining: phaseSecondsFromTiming(phase, settings(), get().customSeconds) });
+    },
+    setCustomSeconds: (seconds) => {
+      const value = clampCustomSeconds(seconds);
+      const state = get();
+      set({
+        customSeconds: value,
+        customOverridden: true,
+        ...(state.phase === 'custom' && state.status === 'idle' ? { remaining: value } : {}),
+      });
+    },
+    syncCustomDefault: () => {
+      const state = get();
+      if (state.customOverridden) return;
+      const value = clampCustomSeconds(settings().customMinutes * 60);
+      if (value === state.customSeconds) return;
+      set({
+        customSeconds: value,
+        ...(state.phase === 'custom' && state.status === 'idle' ? { remaining: value } : {}),
+      });
     },
     seedCompletedToday: (count) => {
       const day = today();

@@ -314,15 +314,15 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
     <div className="article-window">
       <div className="pdf-toolbar article-toolbar" data-no-drag>
         <div className="pdf-tool-group">
-          <button type="button" className={`tool-btn ${selectText ? 'tool-btn-active' : ''}`} onClick={() => setSelectText((value) => !value)} title="Select text"><ScanText size={14} /><span>Select</span></button>
-          <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.max(0.7, Math.round((value - 0.1) * 10) / 10))} title="Zoom out"><Minus size={14} /></button>
+          <button type="button" className={`tool-btn ${selectText ? 'tool-btn-active' : ''}`} onClick={() => setSelectText((value) => !value)} title="Select text" aria-label="Select text"><ScanText size={14} /><span>Select</span></button>
+          <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.max(0.7, Math.round((value - 0.1) * 10) / 10))} title="Zoom out" aria-label="Zoom out"><Minus size={14} /></button>
           <span className="article-zoom-label">{Math.round(fontScale * 100)}%</span>
-          <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.min(1.8, Math.round((value + 0.1) * 10) / 10))} title="Zoom in"><Plus size={14} /></button>
-          <button type="button" className="tool-btn" onClick={() => setFontScale(1)} title="Reset zoom"><RotateCcw size={13} /></button>
+          <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.min(1.8, Math.round((value + 0.1) * 10) / 10))} title="Zoom in" aria-label="Zoom in"><Plus size={14} /></button>
+          <button type="button" className="tool-btn" onClick={() => setFontScale(1)} title="Reset zoom" aria-label="Reset zoom"><RotateCcw size={13} /></button>
         </div>
         <div className="pdf-toolbar-spacer" />
-        <button type="button" className="tool-btn" onClick={() => articleUrl && window.open(articleUrl, '_blank', 'noopener,noreferrer')} title="Open original page"><ExternalLink size={14} /></button>
-        <button type="button" className="tool-btn" onClick={() => void loadArticle()} title="Refresh article"><RefreshCw size={14} /></button>
+        <button type="button" className="tool-btn" onClick={() => articleUrl && window.open(articleUrl, '_blank', 'noopener,noreferrer')} title="Open original page" aria-label="Open original page"><ExternalLink size={14} /></button>
+        <button type="button" className="tool-btn" onClick={() => void loadArticle()} title="Refresh article" aria-label="Refresh article"><RefreshCw size={14} /></button>
       </div>
       <div className="article-reader-scroll">
         {status === 'loading' && <div className="article-state"><LoaderCircle size={22} className="article-spinner" /><span>Fetching and preparing article…</span></div>}
@@ -334,10 +334,10 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
             <div ref={containerRef} className={`article-content ${selectText ? '' : 'article-no-select'}`} onMouseUp={onSelectionChange} onKeyUp={onSelectionChange} />
             {selection && menuPosition && (
               <div className="article-selection-menu" style={{ left: menuPosition.left, top: menuPosition.top }} data-no-drag>
-                <button type="button" onClick={() => void copySelection()} title="Copy selection"><Copy size={13} /> Copy</button>
-                <button type="button" onClick={makeHighlight} title="Save highlight"><Highlighter size={13} /> Highlight</button>
-                <button type="button" className="pdf-float-primary" onClick={sendToCanvas} title="Add quote to canvas"><BookOpen size={13} /> To canvas</button>
-                <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={openNotePicker} title="Add quote to note"><NotebookPen size={13} /> To note</button>
+                <button type="button" onClick={() => void copySelection()} title="Copy selection" aria-label="Copy selection"><Copy size={13} /> Copy</button>
+                <button type="button" onClick={makeHighlight} title="Save highlight" aria-label="Save highlight"><Highlighter size={13} /> Highlight</button>
+                <button type="button" className="pdf-float-primary" onClick={sendToCanvas} title="Add quote to canvas" aria-label="Add quote to canvas"><BookOpen size={13} /> To canvas</button>
+                <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={openNotePicker} title="Add quote to note" aria-label="Add quote to note"><NotebookPen size={13} /> To note</button>
               </div>
             )}
           </div>

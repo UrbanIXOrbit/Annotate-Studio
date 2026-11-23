@@ -78,10 +78,10 @@ export default function SessionMenu({ store, label }: SessionMenuProps) {
                     </small>
                   </span>
                 </button>
-                <button type="button" className="icon-btn icon-btn-sm" onClick={() => void rename(session)} title="Rename">
+                <button type="button" className="icon-btn icon-btn-sm" onClick={() => void rename(session)} title="Rename" aria-label="Rename">
                   <Pencil size={12} />
                 </button>
-                <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" onClick={() => void remove(session)} title="Delete">
+                <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" onClick={() => void remove(session)} title="Delete" aria-label="Delete">
                   <Trash2 size={12} />
                 </button>
               </div>

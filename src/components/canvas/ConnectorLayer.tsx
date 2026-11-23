@@ -292,7 +292,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
             onPointerDown={(event) => event.stopPropagation()}
             onDoubleClick={(event) => event.stopPropagation()}
           >
-            <button type="button" title="Label" onClick={() => void editLabel(selected.connector)}>
+            <button type="button" title="Label" aria-label="Label" onClick={() => void editLabel(selected.connector)}>
               <Type size={13} />
             </button>
             <button
@@ -305,7 +305,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
             </button>
             <button
               type="button"
-              title="Reverse direction"
+              title="Reverse direction" aria-label="Reverse direction"
               onClick={() =>
                 useCanvas.getState().updateConnector(selected.connector.id, {
                   from: selected.connector.to,
@@ -317,7 +317,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
             >
               <ArrowLeftRight size={13} />
             </button>
-            <button type="button" title="Delete (Del)" className="danger" onClick={() => useCanvas.getState().removeConnector(selected.connector.id)}>
+            <button type="button" title="Delete (Del)" aria-label="Delete (Del)" className="danger" onClick={() => useCanvas.getState().removeConnector(selected.connector.id)}>
               <Trash2 size={13} />
             </button>
           </div>

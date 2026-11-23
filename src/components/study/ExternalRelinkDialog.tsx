@@ -272,7 +272,7 @@ export default function ExternalRelinkDialog({ open, onClose }: { open: boolean;
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => void chooseLocation(ref)}>
                   {mapping[ref.path] ? baseName(mapping[ref.path].path) : 'Locate…'}
                 </button>
-                <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" title="Forget this reference" onClick={() => forget(ref)}>
+                <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" title="Forget this reference" aria-label="Forget this reference" onClick={() => forget(ref)}>
                   <Trash2 size={13} />
                 </button>
               </div>

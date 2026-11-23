@@ -56,6 +56,7 @@ import Popover from '@/components/ui/Popover';
 import ColorSwatches from '@/components/ui/ColorSwatches';
 import { getPdfEngine, type SharedPdfEngine } from '@/lib/pdf-engine';
 import { changedSince } from '@/lib/file-conflict';
+import { useReducedMotion } from '@/lib/use-reduced-motion';
 import { ensureCaptureFolder } from '@/lib/workspace-actions';
 import { joinExternalPath } from '@/lib/external-paths';
 import {
@@ -626,6 +627,7 @@ function PdfWorkspace({
   const [historyState, setHistoryState] = useState({ canUndo: false, canRedo: false });
   const maximized = useCanvas((state) => activeWorkspace(state).resources.find((r) => r.id === resourceId)?.maximized ?? false);
   const canvasZoom = useCanvasZoom();
+  const reducedMotion = useReducedMotion();
   const [pageInput, setPageInput] = useState('');
 
   const baseDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
@@ -1092,29 +1094,29 @@ function PdfWorkspace({
                 await copyText(text);
                 clearSelection();
               })
-            } title="Copy">
+            } title="Copy" aria-label="Copy">
             <Copy size={13} /> Copy
           </button>
-          <button type="button" onClick={() => markupSelection(PdfAnnotationSubtype.HIGHLIGHT)} title="Highlight">
+          <button type="button" onClick={() => markupSelection(PdfAnnotationSubtype.HIGHLIGHT)} title="Highlight" aria-label="Highlight">
             <Highlighter size={13} /> Highlight
           </button>
-          <button type="button" onClick={() => markupSelection(PdfAnnotationSubtype.UNDERLINE)} title="Underline">
+          <button type="button" onClick={() => markupSelection(PdfAnnotationSubtype.UNDERLINE)} title="Underline" aria-label="Underline">
             <PenLine size={13} /> Underline
           </button>
-          <button type="button" className="pdf-float-primary" onClick={() => void sendToCanvas()} title="Highlight and add as a card on the canvas">
+          <button type="button" className="pdf-float-primary" onClick={() => void sendToCanvas()} title="Highlight and add as a card on the canvas" aria-label="Highlight and add as a card on the canvas">
             <StickyNote size={13} /> To canvas
           </button>
-          <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={() => void openNotePicker()} title="Copy the selection to a note" aria-haspopup="listbox" aria-expanded={notePickerOpen}>
+          <button ref={noteAnchor} type="button" className="pdf-float-primary" onClick={() => void openNotePicker()} title="Copy the selection to a note" aria-label="Copy the selection to a note" aria-haspopup="listbox" aria-expanded={notePickerOpen}>
             <NotebookPen size={13} /> To note
           </button>
           <span className="pdf-float-divider" />
-          <button type="button" onClick={() => void sendToAi('ask')} title="Ask the AI about this text">
+          <button type="button" onClick={() => void sendToAi('ask')} title="Ask the AI about this text" aria-label="Ask the AI about this text">
             <MessageSquareText size={13} /> Ask AI
           </button>
-          <button type="button" onClick={() => void sendToAi('explain')} title="Explain step by step">
+          <button type="button" onClick={() => void sendToAi('explain')} title="Explain step by step" aria-label="Explain step by step">
             <BookOpenCheck size={13} /> Explain
           </button>
-          <button type="button" onClick={() => void sendToAi('flashcards')} title="Create flashcards from the selection">
+          <button type="button" onClick={() => void sendToAi('flashcards')} title="Create flashcards from the selection" aria-label="Create flashcards from the selection">
             Flashcards
           </button>
         </div>
@@ -1140,7 +1142,7 @@ function PdfWorkspace({
       return (
         <div {...menuWrapperProps}>
           <div className={cn('pdf-float-menu', placement.suggestTop ? 'pdf-float-menu-top' : 'pdf-float-menu-bottom')}>
-            <button type="button" className="pdf-float-primary" onClick={() => void annotationToCanvas(target)} title="Add this highlight to the canvas as a card">
+            <button type="button" className="pdf-float-primary" onClick={() => void annotationToCanvas(target)} title="Add this highlight to the canvas as a card" aria-label="Add this highlight to the canvas as a card">
               <StickyNote size={13} /> To canvas
             </button>
             <button
@@ -1148,7 +1150,7 @@ function PdfWorkspace({
               type="button"
               className="pdf-float-primary"
               onClick={() => void annotationToNote(target)}
-              title="Copy this highlight to a note"
+              title="Copy this highlight to a note" aria-label="Copy this highlight to a note"
               aria-haspopup="listbox"
               aria-expanded={annotationNoteOpen}
             >
@@ -1157,7 +1159,7 @@ function PdfWorkspace({
             <button type="button" onClick={() => {
               annotationScope?.deselectAnnotation();
               annotationScope?.deleteAnnotation(target.pageIndex, target.id);
-            }} className="danger" title="Delete (Del)">
+            }} className="danger" title="Delete (Del)" aria-label="Delete (Del)">
               <Trash2 size={13} /> Delete
             </button>
           </div>
@@ -1338,11 +1340,14 @@ function PdfWorkspace({
   useEffect(() => {
     if (!pendingJump || !scroll || totalPages === 0) return;
     const timer = window.setTimeout(() => {
-      scroll.scrollToPage({ pageNumber: Math.min(Math.max(1, pendingJump.page), totalPages), behavior: 'smooth' });
+      scroll.scrollToPage({
+        pageNumber: Math.min(Math.max(1, pendingJump.page), totalPages),
+        behavior: reducedMotion ? 'auto' : 'smooth',
+      });
       usePdfNav.getState().clear(path, pendingJump.nonce);
     }, 80);
     return () => window.clearTimeout(timer);
-  }, [pendingJump, scroll, totalPages, path]);
+  }, [pendingJump, scroll, totalPages, path, reducedMotion]);
 
   // The scroll/zoom helpers get a new identity on every render, so the effects below read them through
   // refs and depend only on "is the viewer ready". Otherwise each render would cancel the work in progress.
@@ -1557,18 +1562,18 @@ function PdfWorkspace({
           </div>
         )}
         <div className="pdf-tool-group">
-          <button type="button" className="tool-btn" onClick={undo} disabled={!historyState.canUndo} title="Undo (Ctrl+Z)">
+          <button type="button" className="tool-btn" onClick={undo} disabled={!historyState.canUndo} title="Undo (Ctrl+Z)" aria-label="Undo (Ctrl+Z)">
             <Undo2 size={14} />
           </button>
-          <button type="button" className="tool-btn" onClick={redo} disabled={!historyState.canRedo} title="Redo (Ctrl+Shift+Z)">
+          <button type="button" className="tool-btn" onClick={redo} disabled={!historyState.canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)">
             <Redo2 size={14} />
           </button>
-          <button type="button" className="tool-btn" onClick={fixHighlights} title="Make existing highlights translucent and readable">
+          <button type="button" className="tool-btn" onClick={fixHighlights} title="Make existing highlights translucent and readable" aria-label="Make existing highlights translucent and readable">
             <Eye size={14} />
           </button>
         </div>
         <div className="pdf-tool-group">
-          <button type="button" className="tool-btn" onClick={() => scroll?.scrollToPreviousPage()} disabled={currentPage <= 1} title="Previous page">
+          <button type="button" className="tool-btn" onClick={() => scroll?.scrollToPreviousPage()} disabled={currentPage <= 1} title="Previous page" aria-label="Previous page">
             <ChevronLeft size={14} />
           </button>
           <input
@@ -1595,19 +1600,19 @@ function PdfWorkspace({
             className="tool-btn"
             onClick={() => scroll?.scrollToNextPage()}
             disabled={totalPages === 0 || currentPage >= totalPages}
-            title="Next page"
+            title="Next page" aria-label="Next page"
           >
             <ChevronRight size={14} />
           </button>
         </div>
         <div className="pdf-tool-group">
-          <button type="button" className="tool-btn" onClick={() => zoom?.zoomOut()} title="Zoom out (Ctrl+-)">
+          <button type="button" className="tool-btn" onClick={() => zoom?.zoomOut()} title="Zoom out (Ctrl+-)" aria-label="Zoom out (Ctrl+-)">
             <ZoomOut size={14} />
           </button>
-          <button type="button" className="zoom-label" onClick={() => zoom?.requestZoom(ZoomMode.FitWidth)} title="Fit width (Ctrl+0)">
+          <button type="button" className="zoom-label" onClick={() => zoom?.requestZoom(ZoomMode.FitWidth)} title="Fit width (Ctrl+0)" aria-label="Fit width (Ctrl+0)">
             {zoomPercent}%
           </button>
-          <button type="button" className="tool-btn" onClick={() => zoom?.zoomIn()} title="Zoom in (Ctrl+=)">
+          <button type="button" className="tool-btn" onClick={() => zoom?.zoomIn()} title="Zoom in (Ctrl+=)" aria-label="Zoom in (Ctrl+=)">
             <ZoomIn size={14} />
           </button>
         </div>
@@ -1628,7 +1633,7 @@ function PdfWorkspace({
         <span className={cn('save-state', `save-state-${saveState}`)}>
           {saveState === 'pending' || saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saved' : saveState === 'conflict' ? 'Conflict' : ''}
         </span>
-        <button type="button" className="tool-btn" onClick={() => void exportCopy()} title="Export a copy">
+        <button type="button" className="tool-btn" onClick={() => void exportCopy()} title="Export a copy" aria-label="Export a copy">
           <Download size={14} />
         </button>
       </div>

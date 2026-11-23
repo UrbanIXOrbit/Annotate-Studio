@@ -47,7 +47,7 @@ function ArrangeMenu({ disabled }: { disabled: boolean }) {
         className="toolbar-btn"
         disabled={disabled}
         onClick={() => setOpen((v) => !v)}
-        title="Arrange windows"
+        title="Arrange windows" aria-label="Arrange windows"
       >
         <LayoutDashboard size={14} />
         <span className="toolbar-label">Arrange</span>
@@ -89,41 +89,41 @@ function CanvasToolbar() {
   return (
     <div className="canvas-toolbar">
 
-      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('pdf')} title="Open external PDF — edits the original file">
+      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('pdf')} title="Open external PDF — edits the original file" aria-label="Open external PDF — edits the original file">
         <FilePlus2 size={14} />
         <span className="toolbar-label">PDF</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => void createNewNote()} title="New note (Ctrl+Alt+N)">
+      <button type="button" className="toolbar-btn" onClick={() => void createNewNote()} title="New note (Ctrl+Alt+N)" aria-label="New note (Ctrl+Alt+N)">
         <NotebookPen size={14} />
         <span className="toolbar-label">Note</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('image')} title="Open external image — edits the original file">
+      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('image')} title="Open external image — edits the original file" aria-label="Open external image — edits the original file">
         <ImagePlus size={14} />
         <span className="toolbar-label">Image</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('audiobook')} title="Open external audiobook — edits the original file">
+      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('audiobook')} title="Open external audiobook — edits the original file" aria-label="Open external audiobook — edits the original file">
         <Headphones size={14} />
         <span className="toolbar-label">Audio</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => useCanvas.getState().openResource({ type: 'recorder', title: 'New recording' })} title="Record audio">
+      <button type="button" className="toolbar-btn" onClick={() => useCanvas.getState().openResource({ type: 'recorder', title: 'New recording' })} title="Record audio" aria-label="Record audio">
         <Mic size={14} />
         <span className="toolbar-label">Record</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('video')} title="Open external video — edits the original file">
+      <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('video')} title="Open external video — edits the original file" aria-label="Open external video — edits the original file">
         <Film size={14} />
         <span className="toolbar-label">Video</span>
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => void addWebArticle()} title="Add web article">
+      <button type="button" className="toolbar-btn" onClick={() => void addWebArticle()} title="Add web article" aria-label="Add web article">
         <Newspaper size={14} />
         <span className="toolbar-label">Article</span>
       </button>
       <ActivityPanel asToolbarButton />
       <div className="toolbar-divider" />
       <ArrangeMenu disabled={!hasWindows} />
-      <button type="button" className="toolbar-btn" onClick={() => canvas().undo()} disabled={!canUndo} title="Undo layout change (Ctrl+Z)">
+      <button type="button" className="toolbar-btn" onClick={() => canvas().undo()} disabled={!canUndo} title="Undo layout change (Ctrl+Z)" aria-label="Undo layout change (Ctrl+Z)">
         <Undo2 size={14} />
       </button>
-      <button type="button" className="toolbar-btn" onClick={() => canvas().redo()} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)">
+      <button type="button" className="toolbar-btn" onClick={() => canvas().redo()} disabled={!canRedo} title="Redo (Ctrl+Shift+Z)" aria-label="Redo (Ctrl+Shift+Z)">
         <Redo2 size={14} />
       </button>
       <div className="toolbar-spacer" />
@@ -136,21 +136,21 @@ function CanvasToolbar() {
         {locked ? <Lock size={14} /> : <Unlock size={14} />}
       </button>
       <div className="zoom-control">
-        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom / 1.2)} title="Zoom out (Ctrl+-)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom / 1.2)} title="Zoom out (Ctrl+-)" aria-label="Zoom out (Ctrl+-)">
           <Minus size={14} />
         </button>
-        <button type="button" className="zoom-value" onClick={() => canvas().resetZoom()} title="Reset to 100% (Ctrl+0)">
+        <button type="button" className="zoom-value" onClick={() => canvas().resetZoom()} title="Reset to 100% (Ctrl+0)" aria-label="Reset to 100% (Ctrl+0)">
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom * 1.2)} title="Zoom in (Ctrl+=)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom * 1.2)} title="Zoom in (Ctrl+=)" aria-label="Zoom in (Ctrl+=)">
           <Plus size={14} />
         </button>
-        <button type="button" className="toolbar-btn" onClick={() => canvas().fitToContent()} disabled={!hasWindows} title="Fit all windows (Shift+1)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().fitToContent()} disabled={!hasWindows} title="Fit all windows (Shift+1)" aria-label="Fit all windows (Shift+1)">
           <Maximize size={14} />
         </button>
       </div>
       <div className="toolbar-divider" />
-      <button type="button" className={cn('toolbar-btn toolbar-btn-accent', chatOpen && 'toolbar-btn-active')} onClick={toggleChat} title="AI assistant (Ctrl+J)">
+      <button type="button" className={cn('toolbar-btn toolbar-btn-accent', chatOpen && 'toolbar-btn-active')} onClick={toggleChat} title="AI assistant (Ctrl+J)" aria-label="AI assistant (Ctrl+J)">
         <Bot size={15} />
         <span className="toolbar-label">Assistant</span>
       </button>

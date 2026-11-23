@@ -124,7 +124,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
         <SessionMenu store={useChatSessions} label="Chat" />
         <div className="chat-header-spacer" />
         <ModelPicker />
-        <button type="button" className="icon-btn" onClick={() => useChatSessions.getState().createSession()} title="New chat">
+        <button type="button" className="icon-btn" onClick={() => useChatSessions.getState().createSession()} title="New chat" aria-label="New chat">
           <SquarePen size={15} />
         </button>
         <button
@@ -132,10 +132,11 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
           className="icon-btn"
           onClick={() => updateLayout({ detached: !layout.detached })}
           title={layout.detached ? 'Dock to the bottom' : 'Pop out as a floating window'}
+          aria-label={layout.detached ? 'Dock chat to the bottom' : 'Pop chat out as a floating window'}
         >
           {layout.detached ? <PanelBottom size={15} /> : <PictureInPicture2 size={15} />}
         </button>
-        <button type="button" className="icon-btn" onClick={() => setChatOpen(false)} title="Close">
+        <button type="button" className="icon-btn" onClick={() => setChatOpen(false)} title="Close" aria-label="Close">
           <X size={15} />
         </button>
       </div>

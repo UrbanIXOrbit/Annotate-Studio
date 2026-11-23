@@ -186,17 +186,17 @@ export default function ExamEditor({ open, exam, onClose, onSave }: ExamEditorPr
                 </button>
               </div>
               <div className="question-editor-tools">
-                <button type="button" className="icon-btn icon-btn-sm" onClick={() => move(index, -1)} disabled={index === 0} title="Move up">
+                <button type="button" className="icon-btn icon-btn-sm" onClick={() => move(index, -1)} disabled={index === 0} title="Move up" aria-label="Move up">
                   <ArrowUp size={13} />
                 </button>
-                <button type="button" className="icon-btn icon-btn-sm" onClick={() => move(index, 1)} disabled={index === questions.length - 1} title="Move down">
+                <button type="button" className="icon-btn icon-btn-sm" onClick={() => move(index, 1)} disabled={index === questions.length - 1} title="Move down" aria-label="Move down">
                   <ArrowDown size={13} />
                 </button>
                 <button
                   type="button"
                   className="icon-btn icon-btn-sm icon-btn-danger"
                   onClick={() => setQuestions((list) => list.filter((q) => q.id !== question.id))}
-                  title="Remove question"
+                  title="Remove question" aria-label="Remove question"
                 >
                   <Trash2 size={13} />
                 </button>
@@ -220,7 +220,7 @@ export default function ExamEditor({ open, exam, onClose, onSave }: ExamEditorPr
                         type="button"
                         className="icon-btn icon-btn-sm"
                         onClick={() => option.trim() && update(question.id, { correctAnswer: option })}
-                        title="Mark as correct"
+                        title="Mark as correct" aria-label="Mark as correct"
                       >
                         {correct ? <CheckCircle2 size={15} /> : <Circle size={15} />}
                       </button>
@@ -241,7 +241,7 @@ export default function ExamEditor({ open, exam, onClose, onSave }: ExamEditorPr
                               correctAnswer: correct ? '' : question.correctAnswer,
                             })
                           }
-                          title="Remove option"
+                          title="Remove option" aria-label="Remove option"
                         >
                           <Trash2 size={12} />
                         </button>

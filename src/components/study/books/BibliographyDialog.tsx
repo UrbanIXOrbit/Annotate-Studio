@@ -428,7 +428,7 @@ export function BibliographyDialog({ open, onClose, seedFileIds }: BibliographyD
                 aria-label="Bibliography name"
                 dir="auto"
               />
-              <button type="button" className="icon-btn" title="Delete this bibliography" onClick={() => { deleteBibliography(selected.id); setSelectedId(null); }}>
+              <button type="button" className="icon-btn" title="Delete this bibliography" aria-label="Delete this bibliography" onClick={() => { deleteBibliography(selected.id); setSelectedId(null); }}>
                 <Trash2 size={14} />
               </button>
             </div>
@@ -438,7 +438,7 @@ export function BibliographyDialog({ open, onClose, seedFileIds }: BibliographyD
                 type="button"
                 className={`btn btn-sm ${pickerOpen ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setPickerOpen((current) => !current)}
-                title="Add library books — their saved citations stay live"
+                title="Add library books — their saved citations stay live" aria-label="Add library books — their saved citations stay live"
               >
                 <BookMarked size={13} /> Add books
               </button>
@@ -446,7 +446,7 @@ export function BibliographyDialog({ open, onClose, seedFileIds }: BibliographyD
                 type="button"
                 className={`btn btn-sm ${manualOpen ? 'btn-secondary' : 'btn-ghost'}`}
                 onClick={() => setManualOpen((current) => !current)}
-                title="Cite a work that is not in the library"
+                title="Cite a work that is not in the library" aria-label="Cite a work that is not in the library"
               >
                 <ListPlus size={13} /> Add manually
               </button>
@@ -603,18 +603,18 @@ function BibliographyRow({
         )}
       </div>
       <div className="bib-row-actions">
-        <button type="button" className="icon-btn" title="Move up" onClick={() => onMove(-1)}>
+        <button type="button" className="icon-btn" title="Move up" aria-label="Move up" onClick={() => onMove(-1)}>
           <ChevronUp size={13} />
         </button>
-        <button type="button" className="icon-btn" title="Move down" onClick={() => onMove(1)}>
+        <button type="button" className="icon-btn" title="Move down" aria-label="Move down" onClick={() => onMove(1)}>
           <ChevronDown size={13} />
         </button>
         {onFix && (
-          <button type="button" className="icon-btn" title="Create this citation from the file's metadata" onClick={onFix}>
+          <button type="button" className="icon-btn" title="Create this citation from the file's metadata" aria-label="Create this citation from the file's metadata" onClick={onFix}>
             <BookMarked size={13} />
           </button>
         )}
-        <button type="button" className="icon-btn" title="Remove from bibliography" onClick={onRemove}>
+        <button type="button" className="icon-btn" title="Remove from bibliography" aria-label="Remove from bibliography" onClick={onRemove}>
           <X size={13} />
         </button>
       </div>

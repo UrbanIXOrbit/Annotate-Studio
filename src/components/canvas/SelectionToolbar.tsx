@@ -94,41 +94,41 @@ export default function SelectionToolbar({ containerRef }: { containerRef: RefOb
       </button>
       <span className="sel-divider" />
       {sharedGroup ? (
-        <button type="button" className="sel-btn" title="Ungroup (Ctrl+Shift+G)" onClick={ungroupSelection}>
+        <button type="button" className="sel-btn" title="Ungroup (Ctrl+Shift+G)" aria-label="Ungroup (Ctrl+Shift+G)" onClick={ungroupSelection}>
           <Ungroup size={ICON} /> <span>Ungroup</span>
         </button>
       ) : (
-        <button type="button" className="sel-btn" title="Group these (Ctrl+G)" onClick={groupSelection}>
+        <button type="button" className="sel-btn" title="Group these (Ctrl+G)" aria-label="Group these (Ctrl+G)" onClick={groupSelection}>
           <GroupIcon size={ICON} /> <span>Group</span>
         </button>
       )}
-      <button type="button" className="sel-btn" title="Chain these cards with arrows" onClick={(event) => openContextMenu(event, chainMenu)}>
+      <button type="button" className="sel-btn" title="Chain these cards with arrows" aria-label="Chain these cards with arrows" onClick={(event) => openContextMenu(event, chainMenu)}>
         <Link2 size={ICON} /> <span>Chain</span>
       </button>
       <button
         type="button"
         className="sel-btn"
-        title="Tidy: arrange the selection on the layout rhythm, keeping groups together"
+        title="Tidy: arrange the selection on the layout rhythm, keeping groups together" aria-label="Tidy: arrange the selection on the layout rhythm, keeping groups together"
         onClick={tidySelection}
       >
         <Sparkles size={ICON} /> <span>Tidy</span>
       </button>
-      <button ref={arrangeButton} type="button" className={cn('sel-btn', arrangeOpen && 'active')} title="Arrange as a grid, row, column or flow" onClick={() => setArrangeOpen((open) => !open)}>
+      <button ref={arrangeButton} type="button" className={cn('sel-btn', arrangeOpen && 'active')} title="Arrange as a grid, row, column or flow" aria-label="Arrange as a grid, row, column or flow" onClick={() => setArrangeOpen((open) => !open)}>
         <LayoutGrid size={ICON} /> <span>Arrange</span>
       </button>
-      <button type="button" className="sel-btn" title="Align and spread out" onClick={(event) => openContextMenu(event, alignMenu)}>
+      <button type="button" className="sel-btn" title="Align and spread out" aria-label="Align and spread out" onClick={(event) => openContextMenu(event, alignMenu)}>
         <AlignHorizontalJustifyStart size={ICON} /> <span>Align</span>
       </button>
       {cards.length > 0 && (
         <>
           <span className="sel-divider" />
-          <button type="button" className="sel-btn" title="Colour the selected cards" onClick={(event) => openContextMenu(event, colorMenu)}>
+          <button type="button" className="sel-btn" title="Colour the selected cards" aria-label="Colour the selected cards" onClick={(event) => openContextMenu(event, colorMenu)}>
             <span className="sel-swatch" style={{ background: cards[0].color ?? CARD_COLORS[0] }} />
           </button>
           <button
             type="button"
             className="sel-btn"
-            title="Send the selected cards to a note"
+            title="Send the selected cards to a note" aria-label="Send the selected cards to a note"
             onClick={(event) => {
               const rect = event.currentTarget.getBoundingClientRect();
               requestSendToNote(ids, { x: rect.left, y: rect.bottom + 6 });

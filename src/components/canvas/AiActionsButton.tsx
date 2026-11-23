@@ -18,7 +18,7 @@ export default function AiActionsButton({ path, title }: { path: string; title: 
         type="button"
         className="icon-btn icon-btn-sm icon-btn-accent"
         onClick={() => setOpen((v) => !v)}
-        title="AI actions"
+        title="AI actions" aria-label="AI actions"
       >
         <Sparkles size={13} />
       </button>

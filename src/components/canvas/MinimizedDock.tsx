@@ -28,7 +28,7 @@ export default function MinimizedDock() {
             {ICONS[resource.type]}
             <span dir="auto">{resource.title}</span>
           </button>
-          <button type="button" className="dock-chip-close" onClick={() => useCanvas.getState().closeResource(resource.id)} title="Close">
+          <button type="button" className="dock-chip-close" onClick={() => useCanvas.getState().closeResource(resource.id)} title="Close" aria-label="Close">
             <X size={11} />
           </button>
         </div>

@@ -468,7 +468,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
                 type="button"
                 className="icon-btn icon-btn-sm"
                 onClick={() => useCanvas.getState().toggleMinimize(resource.id)}
-                title="Minimize"
+                title="Minimize" aria-label="Minimize"
               >
                 <Minus size={14} />
               </button>
@@ -477,6 +477,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
                 className="icon-btn icon-btn-sm"
                 onClick={() => useCanvas.getState().toggleMaximize(resource.id)}
                 title={resource.maximized ? 'Restore (Esc)' : 'Maximize'}
+                aria-label={resource.maximized ? 'Restore window' : 'Maximize window'}
               >
                 {resource.maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
               </button>
@@ -486,7 +487,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
             type="button"
             className="icon-btn icon-btn-sm icon-btn-danger"
             onClick={() => useCanvas.getState().closeResource(resource.id)}
-            title="Close"
+            title="Close" aria-label="Close"
           >
             <X size={14} />
           </button>

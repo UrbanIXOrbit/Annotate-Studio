@@ -75,7 +75,7 @@ export default function TakeExam({ exam, onExit, onSubmit }: TakeExamProps) {
   return (
     <div className="exam-take">
       <div className="exam-take-top">
-        <button type="button" className="btn btn-ghost" onClick={onExit} title="Leave — your answers are kept">
+        <button type="button" className="btn btn-ghost" onClick={onExit} title="Leave — your answers are kept" aria-label="Leave — your answers are kept">
           <ArrowLeft size={15} /> Exams
         </button>
         <div className="exam-take-title" dir="auto">

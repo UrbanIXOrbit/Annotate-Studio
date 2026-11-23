@@ -110,30 +110,30 @@ function BoardCard({
         <span className="inbox-card-time">{card.time ?? '—'}</span>
         <div className="inbox-card-actions" onDoubleClick={(event) => event.stopPropagation()}>
           {card.lane !== 'todo' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Move to To do" onClick={() => onLane('todo')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Move to To do" aria-label="Move to To do" onClick={() => onLane('todo')}>
               <ArrowRight size={12} />
             </button>
           )}
           {card.lane !== 'done' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Mark done" onClick={() => onLane('done')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Mark done" aria-label="Mark done" onClick={() => onLane('done')}>
               <Check size={12} />
             </button>
           )}
           {card.lane !== 'inbox' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Move back to Inbox" onClick={() => onLane('inbox')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Move back to Inbox" aria-label="Move back to Inbox" onClick={() => onLane('inbox')}>
               <RotateCcw size={12} />
             </button>
           )}
-          <button type="button" className="icon-btn icon-btn-sm" title="Edit capture" onClick={onEdit}>
+          <button type="button" className="icon-btn icon-btn-sm" title="Edit capture" aria-label="Edit capture" onClick={onEdit}>
             <Pencil size={12} />
           </button>
-          <button type="button" className="icon-btn icon-btn-sm" title="Copy capture text" onClick={onCopy}>
+          <button type="button" className="icon-btn icon-btn-sm" title="Copy capture text" aria-label="Copy capture text" onClick={onCopy}>
             <Copy size={12} />
           </button>
           <button
             type="button"
             className="icon-btn icon-btn-sm icon-btn-danger"
-            title="Delete capture"
+            title="Delete capture" aria-label="Delete capture"
             onClick={onDelete}
           >
             <Trash2 size={12} />
@@ -467,7 +467,7 @@ export default function InboxTab() {
                 </option>
               ))}
           </select>
-          <button type="button" className="btn btn-ghost" onClick={() => void load()} title="Reload the note">
+          <button type="button" className="btn btn-ghost" onClick={() => void load()} title="Reload the note" aria-label="Reload the note">
             <RefreshCw size={15} className={loading ? 'spin' : undefined} />
           </button>
           <button
@@ -475,11 +475,11 @@ export default function InboxTab() {
             className="btn btn-ghost"
             disabled={!hasContent}
             onClick={() => openCaptureNote(path)}
-            title="Edit the raw markdown on the canvas"
+            title="Edit the raw markdown on the canvas" aria-label="Edit the raw markdown on the canvas"
           >
             <ExternalLink size={15} /> Open note
           </button>
-          <button type="button" className="btn btn-primary" onClick={capture} title="Capture (Ctrl+Alt+I)">
+          <button type="button" className="btn btn-primary" onClick={capture} title="Capture (Ctrl+Alt+I)" aria-label="Capture (Ctrl+Alt+I)">
             <InboxIcon size={15} /> Capture
           </button>
         </div>

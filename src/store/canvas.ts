@@ -14,6 +14,7 @@ import { useLibrary } from '@/store/library';
 import { useSettings } from '@/store/settings';
 import { useApp } from '@/store/app';
 import { toast } from '@/store/toast';
+import { normalizeWorkspaceColor, normalizeWorkspaceDescription, normalizeWorkspaceIcon } from '@/lib/workspace-meta';
 import { setCurrentWorkspace } from './workspace-context';
 import { migrateConnectors, sameConnection, type Connector, type Point, type Side } from '@/lib/connectors';
 
@@ -85,6 +86,15 @@ export interface Workspace {
   /** Named frames around related cards. */
   groups: Group[];
   view: CanvasView;
+  /** Optional emoji marker shown in the workspace switcher. */
+  icon?: string;
+  /** Optional colour marker shown in the workspace switcher. */
+  color?: string;
+  /** Short user-written note about this project. */
+  description?: string;
+  /** Archived workspaces are hidden from normal use but kept intact. */
+  archived?: boolean;
+  archivedAt?: number;
 }
 
 export interface Rect {
@@ -258,6 +268,9 @@ export interface WorkspacesSlice {
   switchWorkspace: (id: string) => void;
   createWorkspace: (name: string) => void;
   renameWorkspace: (id: string, name: string) => void;
+  updateWorkspace: (id: string, patch: Partial<Pick<Workspace, 'name' | 'icon' | 'color' | 'description'>>) => void;
+  archiveWorkspace: (id: string) => void;
+  unarchiveWorkspace: (id: string) => void;
   deleteWorkspace: (id: string) => void;
   setView: (view: CanvasView) => void;
   panBy: (dx: number, dy: number) => void;
@@ -510,6 +523,11 @@ export function migrateCanvasState(raw: unknown): {
           connectors: migrateConnectors(w.connectors, new Set(resources.map((r) => r.id)), uid),
           groups: migrateGroups(w.groups, new Set(resources.map((r) => r.id)), uid),
           view: migrateView(w.view ?? w.canvasView),
+          icon: normalizeWorkspaceIcon(w.icon),
+          color: normalizeWorkspaceColor(w.color),
+          description: normalizeWorkspaceDescription(w.description),
+          archived: w.archived === true,
+          archivedAt: typeof w.archivedAt === 'number' && Number.isFinite(w.archivedAt) ? w.archivedAt : undefined,
         };
       });
   } else if (Array.isArray(data.resources)) {
@@ -520,7 +538,9 @@ export function migrateCanvasState(raw: unknown): {
   workspaces = Array.from(unique.values());
   if (workspaces.length === 0) workspaces = [newWorkspace('Default Workspace', 'default')];
   const requested = typeof data.activeWorkspaceId === 'string' ? data.activeWorkspaceId : '';
-  const activeWorkspaceId = workspaces.some((w) => w.id === requested) ? requested : workspaces[0].id;
+  const activeWorkspaceId = workspaces.some((w) => w.id === requested && !w.archived)
+    ? requested
+    : (workspaces.find((w) => !w.archived) ?? workspaces[0]).id;
   const activity: ActivityEntry[] = Array.isArray(data.activity)
     ? data.activity
         .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
@@ -815,7 +835,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
     },
 
     switchWorkspace: (id) => {
-      if (id === get().activeWorkspaceId || !get().workspaces.some((w) => w.id === id)) return;
+      if (id === get().activeWorkspaceId || !get().workspaces.some((w) => w.id === id && !w.archived)) return;
       set({ activeWorkspaceId: id, selectedId: null, selectedConnectorId: null, past: [], future: [] });
       setCurrentWorkspace(id);
     },
@@ -836,11 +856,54 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       if (!trimmed) return;
       set((state) => ({ workspaces: state.workspaces.map((w) => (w.id === id ? { ...w, name: trimmed } : w)) }));
     },
+    updateWorkspace: (id, patch) => {
+      set((state) => ({
+        workspaces: state.workspaces.map((workspace) => {
+          if (workspace.id !== id) return workspace;
+          const next = { ...workspace };
+          if (typeof patch.name === 'string' && patch.name.trim()) next.name = patch.name.trim();
+          if ('icon' in patch) next.icon = normalizeWorkspaceIcon(patch.icon);
+          if ('color' in patch) next.color = normalizeWorkspaceColor(patch.color);
+          if ('description' in patch) next.description = normalizeWorkspaceDescription(patch.description);
+          return next;
+        }),
+      }));
+    },
+    archiveWorkspace: (id) => {
+      const { workspaces, activeWorkspaceId } = get();
+      const target = workspaces.find((workspace) => workspace.id === id);
+      if (!target || target.archived) return;
+      // Keep at least one usable workspace so the canvas always has a home.
+      if (workspaces.filter((workspace) => !workspace.archived && workspace.id !== id).length === 0) return;
+      const nextActive = activeWorkspaceId === id
+        ? (workspaces.find((workspace) => !workspace.archived && workspace.id !== id)?.id ?? activeWorkspaceId)
+        : activeWorkspaceId;
+      set({
+        workspaces: workspaces.map((workspace) =>
+          workspace.id === id ? { ...workspace, archived: true, archivedAt: Date.now() } : workspace,
+        ),
+        activeWorkspaceId: nextActive,
+        selectedId: activeWorkspaceId === id ? null : get().selectedId,
+        selectedConnectorId: activeWorkspaceId === id ? null : get().selectedConnectorId,
+        past: activeWorkspaceId === id ? [] : get().past,
+        future: activeWorkspaceId === id ? [] : get().future,
+      });
+      setCurrentWorkspace(nextActive);
+    },
+    unarchiveWorkspace: (id) => {
+      set((state) => ({
+        workspaces: state.workspaces.map((workspace) =>
+          workspace.id === id ? { ...workspace, archived: false, archivedAt: undefined } : workspace,
+        ),
+      }));
+    },
     deleteWorkspace: (id) => {
       const { workspaces, activeWorkspaceId } = get();
       if (workspaces.length <= 1) return;
       const remaining = workspaces.filter((w) => w.id !== id);
-      const nextActive = activeWorkspaceId === id ? remaining[0].id : activeWorkspaceId;
+      const nextActive = activeWorkspaceId === id
+        ? (remaining.find((workspace) => !workspace.archived)?.id ?? remaining[0].id)
+        : activeWorkspaceId;
       set({
         workspaces: remaining,
         activeWorkspaceId: nextActive,

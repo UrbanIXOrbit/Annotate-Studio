@@ -236,7 +236,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(function 
           <button
             type="button"
             className="icon-btn"
-            title="Attach a document (@)"
+            title="Attach a document (@)" aria-label="Attach a document (@)"
             onClick={() => {
               const next = value.endsWith(' ') || !value ? `${value}@` : `${value} @`;
               setValue(next);
@@ -246,7 +246,7 @@ const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(function 
           >
             <Paperclip size={15} />
           </button>
-          <button type="button" className="icon-btn" title="Explain step by step" onClick={explain} disabled={!draft || engine.busy}>
+          <button type="button" className="icon-btn" title="Explain step by step" aria-label="Explain step by step" onClick={explain} disabled={!draft || engine.busy}>
             <BookOpenCheck size={15} />
           </button>
           <button
@@ -260,11 +260,11 @@ const ChatComposer = forwardRef<ChatComposerHandle, ChatComposerProps>(function 
             <Wand2 size={15} />
           </button>
           {engine.busy ? (
-            <button type="button" className="send-btn send-btn-stop" onClick={engine.cancel} title="Stop">
+            <button type="button" className="send-btn send-btn-stop" onClick={engine.cancel} title="Stop" aria-label="Stop">
               <Square size={13} />
             </button>
           ) : (
-            <button type="button" className="send-btn" onClick={submit} disabled={!value.trim()} title="Send (Enter)">
+            <button type="button" className="send-btn" onClick={submit} disabled={!value.trim()} title="Send (Enter)" aria-label="Send (Enter)">
               <ArrowUp size={16} />
             </button>
           )}

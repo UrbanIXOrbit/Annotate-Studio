@@ -37,7 +37,7 @@ export default function ActivityPanel({ asToolbarButton = false }: { asToolbarBu
         ref={anchor}
         type="button"
         className={asToolbarButton ? cn('toolbar-btn', open && 'toolbar-btn-active') : cn('tool-btn', open && 'tool-btn-active')}
-        title="Recent activity — find an item on the canvas"
+        title="Recent activity — find an item on the canvas" aria-label="Recent activity — find an item on the canvas"
         onClick={() => setOpen((value) => !value)}
       >
         <History size={14} />
@@ -48,7 +48,7 @@ export default function ActivityPanel({ asToolbarButton = false }: { asToolbarBu
           <div className="activity-head">
             <strong>Recent activity</strong>
             {entries.length > 0 && (
-              <button type="button" className="icon-btn icon-btn-sm" title="Clear history" onClick={clear}>
+              <button type="button" className="icon-btn icon-btn-sm" title="Clear history" aria-label="Clear history" onClick={clear}>
                 <Trash2 size={13} />
               </button>
             )}
@@ -62,7 +62,7 @@ export default function ActivityPanel({ asToolbarButton = false }: { asToolbarBu
                   key={entry.id}
                   type="button"
                   className="activity-row"
-                  title="Go to this item on the canvas"
+                  title="Go to this item on the canvas" aria-label="Go to this item on the canvas"
                   onClick={() => {
                     reveal(entry);
                     setOpen(false);

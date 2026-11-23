@@ -201,7 +201,7 @@ function NoteWindow({ resourceId, path, title }: { resourceId: string; path: str
     <div className="note-window">
       <div className="note-toolbar" data-no-drag>
         <div className="segmented">
-          <button type="button" aria-pressed={mode === 'edit'} className={cn(mode === 'edit' && 'active')} onClick={() => setMode('edit')} title="Edit">
+          <button type="button" aria-pressed={mode === 'edit'} className={cn(mode === 'edit' && 'active')} onClick={() => setMode('edit')} title="Edit" aria-label="Edit">
             <PenLine size={13} />
           </button>
           <button
@@ -212,40 +212,40 @@ function NoteWindow({ resourceId, path, title }: { resourceId: string; path: str
           >
             <Columns2 size={13} />
           </button>
-          <button type="button" aria-pressed={mode === 'preview'} className={cn(mode === 'preview' && 'active')} onClick={() => setMode('preview')} title="Preview">
+          <button type="button" aria-pressed={mode === 'preview'} className={cn(mode === 'preview' && 'active')} onClick={() => setMode('preview')} title="Preview" aria-label="Preview">
             <Eye size={13} />
           </button>
         </div>
         {showEditor && buffer.editable && (
           <div className="note-format">
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('**'))} title="Bold (Ctrl+B)">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('**'))} title="Bold (Ctrl+B)" aria-label="Bold (Ctrl+B)">
               <Bold size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('*'))} title="Italic (Ctrl+I)">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('*'))} title="Italic (Ctrl+I)" aria-label="Italic (Ctrl+I)">
               <Italic size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('## '))} title="Heading">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('## '))} title="Heading" aria-label="Heading">
               <Heading2 size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('- '))} title="Bulleted list">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('- '))} title="Bulleted list" aria-label="Bulleted list">
               <List size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('1. '))} title="Numbered list">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('1. '))} title="Numbered list" aria-label="Numbered list">
               <ListOrdered size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('- [ ] '))} title="Checklist">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('- [ ] '))} title="Checklist" aria-label="Checklist">
               <ListChecks size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('> '))} title="Quote">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.prefixLines('> '))} title="Quote" aria-label="Quote">
               <Quote size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('`', '`', 'code'))} title="Inline code (Ctrl+E)">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('`', '`', 'code'))} title="Inline code (Ctrl+E)" aria-label="Inline code (Ctrl+E)">
               <Code size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('$', '$', 'x^2'))} title="Math">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('$', '$', 'x^2'))} title="Math" aria-label="Math">
               <Sigma size={14} />
             </button>
-            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('[[', ']]', 'Note'))} title="Link a note">
+            <button type="button" className="tool-btn" onMouseDown={format(() => editorRef.current?.wrap('[[', ']]', 'Note'))} title="Link a note" aria-label="Link a note">
               <Link2 size={14} />
             </button>
           </div>
@@ -254,7 +254,7 @@ function NoteWindow({ resourceId, path, title }: { resourceId: string; path: str
         <button
           type="button"
           className="tool-btn"
-          title="Export this note (Markdown, text, Word, PDF)"
+          title="Export this note (Markdown, text, Word, PDF)" aria-label="Export this note (Markdown, text, Word, PDF)"
           onClick={(event) =>
             openContextMenu(
               event,
@@ -270,7 +270,7 @@ function NoteWindow({ resourceId, path, title }: { resourceId: string; path: str
             type="button"
             className="btn btn-ghost btn-sm"
             onClick={() => void useNotes.getState().retrySave(path)}
-            title="Try saving again"
+            title="Try saving again" aria-label="Try saving again"
           >
             Retry save
           </button>
