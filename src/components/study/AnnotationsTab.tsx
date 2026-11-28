@@ -25,6 +25,8 @@ import { useAnnotations } from '@/store/annotations';
 import { useWorkspaceScopes } from '@/store/workspace-scopes';
 import type { AnnotationFile } from '@/store/annotations';
 import { useCanvas } from '@/store/canvas';
+import { collectConcepts, findMentions } from '@/lib/auto-links';
+import { Link2 } from 'lucide-react';
 import { setCurrentWorkspace } from '@/store/workspace-context';
 import { toast } from '@/store/toast';
 import { statExternalFile } from '@/lib/tauri-commands';
@@ -64,7 +66,7 @@ const KIND_ICON: Record<AnnotationKind, React.ReactNode> = {
 
 const EXPORT_FORMATS: ExportFormat[] = ['md', 'docx', 'pdf'];
 
-function AnnotationRow({ entry, onOpen }: { entry: AnnotationEntry; onOpen: () => void }) {
+function AnnotationRow({ entry, onOpen, concepts }: { entry: AnnotationEntry; onOpen: () => void; concepts: ReturnType<typeof collectConcepts> }) {
   const copy = async () => {
     const text = [entry.text, entry.comment && (entry.text ? `Comment: ${entry.comment}` : entry.comment)].filter(Boolean).join('\n');
     if (!text) return;
@@ -72,6 +74,9 @@ function AnnotationRow({ entry, onOpen }: { entry: AnnotationEntry; onOpen: () =
   };
   const meta = [entry.author, entry.modified ? entry.modified.slice(0, 10) : ''].filter(Boolean).join(' · ');
   const isNote = !entry.text && entry.comment;
+  const matches = entry.text && concepts.length > 0
+    ? findMentions({ id: entry.id, text: entry.text }, concepts)
+    : [];
 
   return (
     <article className="anno-item" style={{ '--anno-color': entry.color ?? 'var(--border-strong)' } as React.CSSProperties}>
@@ -86,6 +91,12 @@ function AnnotationRow({ entry, onOpen }: { entry: AnnotationEntry; onOpen: () =
           <blockquote className="anno-text" dir="auto">
             {entry.text}
           </blockquote>
+        )}
+        {matches.length > 0 && (
+          <div className="anno-concepts">
+            <Link2 size={11} />
+            {matches.map((match, index) => <span key={`${match.to}-${index}`} className="anno-concept">{match.label}</span>)}
+          </div>
         )}
         {entry.comment && (
           <p className={cn('anno-comment', isNote && 'anno-comment-note')} dir="auto">
@@ -219,6 +230,17 @@ export default function AnnotationsTab() {
   const totalAll = rows.reduce((sum, row) => sum + (row.state?.data?.entries.length ?? 0), 0);
   const scopeEntries = useMemo(() => scoped.flatMap((book) => book.entries), [scoped]);
   const groupCounts = useMemo(() => countByGroup(scopeEntries), [scopeEntries]);
+  const conceptList = useMemo(
+    () => collectConcepts(
+      canvasWorkspaces.flatMap((workspace) =>
+        workspace.resources
+          .filter((resource) => resource.type === 'card' || resource.mindmap)
+          .map((resource) => ({ id: resource.id, title: resource.title })),
+      ),
+    ),
+    // Recompute when the canvas workspace data changes.
+    [canvasWorkspaces],
+  );
   const shown = sections.reduce((sum, section) => sum + section.pages.reduce((n, page) => n + page.entries.length, 0), 0);
   const filtering = query.trim() !== '' || Object.values(groups).some((on) => !on);
   const waiting = rows.some((row) => row.state?.status === 'scanning' || !row.state);
@@ -428,7 +450,7 @@ export default function AnnotationsTab() {
                       </button>
                       <div className="anno-list">
                         {group.entries.map((entry) => (
-                          <AnnotationRow key={entry.id} entry={entry} onOpen={() => openAnnotation(book, entry)} />
+                          <AnnotationRow key={entry.id} entry={entry} onOpen={() => openAnnotation(book, entry)} concepts={conceptList} />
                         ))}
                       </div>
                     </div>

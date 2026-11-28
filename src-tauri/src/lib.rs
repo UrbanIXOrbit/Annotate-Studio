@@ -13,7 +13,8 @@ pub mod text;
 use commands::{ai, backup, books, data, files, flashcards, recordings, video, web_articles};
 use paths::Workspace;
 use state::AppState;
-use tauri::{Manager, Emitter};
+use tauri::{Emitter, Listener, Manager};
+use tauri_plugin_fs::FsExt;
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -22,6 +23,25 @@ pub fn run() {
         Ok(state) => state,
         Err(err) => {
             eprintln!("Annotate Studio failed to start: {err}");
+            // Make the failure visible: a double-clicked .app that quits
+            // silently looks like a broken install.
+            #[cfg(target_os = "macos")]
+            {
+                let detail = format!(
+                    "{err}\n\nCheck that your data folder is writable and that the disk is not full."
+                );
+                let escaped = detail
+                    .replace('\\', "\\\\")
+                    .replace('"', "\\\"")
+                    .replace('\n', "\\n");
+                let script = format!(
+                    "display alert \"Annotate Studio could not start\" message \"{escaped}\" buttons {{\"Quit\"}}"
+                );
+                let _ = std::process::Command::new("osascript")
+                    .arg("-e")
+                    .arg(script)
+                    .output();
+            }
             std::process::exit(1);
         }
     };
@@ -117,6 +137,31 @@ pub fn run() {
         .plugin(tauri_plugin_fs::init())
         .manage(app_state)
         .manage(recordings::AudioRecorderState::default())
+        .setup(|app| {
+            // Native file drops bypass the dialog, so they are not in fs_scope.
+            // Grant them here (Rust side) before the frontend tries to read them.
+            let handle = app.handle().clone();
+            app.listen("tauri://drag-drop", move |event| {
+                #[derive(serde::Deserialize)]
+                struct Dropped {
+                    paths: Option<Vec<std::path::PathBuf>>,
+                }
+                let Ok(payload) = serde_json::from_str::<Dropped>(event.payload()) else {
+                    return;
+                };
+                let Some(paths) = payload.paths else {
+                    return;
+                };
+                let state = handle.state::<AppState>();
+                for path in paths {
+                    if let Ok(canonical) = std::fs::canonicalize(&path) {
+                        let _ = handle.fs_scope().allow_file(&canonical);
+                        let _ = external_access::grant_path(&handle, &state, &path);
+                    }
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             files::list_workspace_files,
             files::stat_workspace_file,
@@ -129,6 +174,7 @@ pub fn run() {
             files::read_file_bytes,
             files::stat_external_file,
             files::path_exists,
+            files::grant_external_path,
             files::file_fingerprint,
             files::write_external_copy,
             files::save_recovery_file,
@@ -153,6 +199,8 @@ pub fn run() {
             data::save_motivation_sessions,
             data::log_study_activity,
             data::get_study_stats,
+            data::get_recent_activity,
+            data::clear_study_activity,
             flashcards::get_flashcards,
             flashcards::get_flashcard_stats,
             flashcards::count_due_flashcards,

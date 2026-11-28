@@ -84,12 +84,20 @@ pub fn review_flashcard(
         let mut engine = state.flashcards.lock().map_err(lock_error)?;
         engine.review(&card_id, quality, Utc::now())?
     };
-    let _ = state.analytics.log(
-        "flashcard_review",
-        &preview(&card.front, 80),
-        0,
-        Some(format!("{quality:?}")),
-    );
+    let settings = crate::storage::read_json::<serde_json::Value>(&state.paths.settings);
+    let tracking = settings
+        .as_ref()
+        .and_then(|value| value.get("trackStudyActivity"))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true);
+    if tracking {
+        let _ = state.analytics.log(
+            "flashcard_review",
+            &preview(&card.front, 80),
+            0,
+            Some(format!("{quality:?}")),
+        );
+    }
     Ok(card)
 }
 

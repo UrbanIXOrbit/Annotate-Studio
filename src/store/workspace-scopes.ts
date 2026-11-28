@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { createSaver } from '@/lib/persist';
+import { toast } from '@/store/toast';
 import { useSettings } from '@/store/settings';
 import { ALL_GROUPS, type KindGroup } from '@/lib/annotations';
 import { isTauri, loadWorkspaceScopes, saveWorkspaceScopes } from '@/lib/tauri-commands';
@@ -74,6 +75,8 @@ function blank(): WorkspaceScope {
 
 interface ScopeStore {
   hydrated: boolean;
+  /** Saved scopes could not be read; writes are suspended to protect the file. */
+  loadFailed: boolean;
   allWorkspaces: boolean;
   setAllWorkspaces: (value: boolean) => void;
   scopes: Record<string, WorkspaceScope>;
@@ -88,7 +91,94 @@ interface ScopeStore {
   moveFile: (path: string, fromId: string, toId: string) => void;
 }
 
-const load = async (): Promise<Record<string, WorkspaceScope>> => {
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  !!value && typeof value === 'object' && !Array.isArray(value);
+const str = (value: unknown, fallback = ''): string =>
+  typeof value === 'string' ? value : fallback;
+const bool = (value: unknown, fallback: boolean): boolean =>
+  typeof value === 'boolean' ? value : fallback;
+const strList = (value: unknown): string[] =>
+  Array.isArray(value) ? value.filter((entry): entry is string => typeof entry === 'string') : [];
+const numMap = (value: unknown): Record<string, number> => {
+  if (!isObject(value)) return {};
+  return Object.fromEntries(
+    Object.entries(value).filter((entry): entry is [string, number] =>
+      typeof entry[1] === 'number' && Number.isFinite(entry[1]),
+    ),
+  );
+};
+
+/** Validate nested persisted data so a corrupt scope file cannot crash views. */
+function sanitizeScope(data: Record<string, unknown>, base: WorkspaceScope): WorkspaceScope {
+  const library = isObject(data.library) ? data.library : {};
+  const libraryView = isObject(data.libraryView) ? data.libraryView : {};
+  const annotations = isObject(data.annotations) ? data.annotations : {};
+  const groups = isObject(annotations.groups) ? annotations.groups : {};
+  const fileMeta = isObject(data.fileMeta) ? data.fileMeta : {};
+  const books = isObject(data.books) ? data.books : {};
+  const meta: WorkspaceScope['fileMeta'] = {};
+  for (const [path, raw] of Object.entries(fileMeta)) {
+    if (!isObject(raw)) continue;
+    meta[path] = {
+      tags: strList(raw.tags),
+      ...(typeof raw.starred === 'boolean' ? { starred: raw.starred } : {}),
+      ...(typeof raw.note === 'string' ? { note: raw.note } : {}),
+    };
+  }
+  const scanned: WorkspaceScope['books'] = {};
+  for (const [path, raw] of Object.entries(books)) {
+    if (!isObject(raw) || typeof raw.key !== 'string') continue;
+    const status = raw.status === 'scanning' || raw.status === 'done' || raw.status === 'error'
+      ? raw.status
+      : 'error';
+    const item: WorkspaceScope['books'][string] = { key: raw.key, status };
+    if (isObject(raw.data) && typeof raw.data.path === 'string' && Array.isArray(raw.data.entries)) {
+      item.data = raw.data as unknown as NonNullable<typeof item.data>;
+    }
+    if (typeof raw.error === 'string') item.error = raw.error;
+    scanned[path] = item;
+  }
+  const collectionList: WorkspaceScope['collections'] = [];
+  if (Array.isArray(data.collections)) {
+    for (const raw of data.collections) {
+      if (isObject(raw) && typeof raw.id === 'string' && typeof raw.name === 'string' && isObject(raw.criteria)) {
+        collectionList.push(raw as unknown as SavedCollection);
+      }
+    }
+  }
+  return {
+    library: {
+      folders: strList(library.folders),
+      tags: strList(library.tags),
+      enabled: bool(library.enabled, base.library.enabled),
+    },
+    libraryView: {
+      query: str(libraryView.query, base.libraryView.query),
+      filter: str(libraryView.filter, base.libraryView.filter),
+      sort: str(libraryView.sort, base.libraryView.sort),
+      tagFilter: strList(libraryView.tagFilter),
+      starredOnly: bool(libraryView.starredOnly, base.libraryView.starredOnly),
+      activeCollectionId: typeof libraryView.activeCollectionId === 'string' ? libraryView.activeCollectionId : null,
+    },
+    annotations: {
+      selected: str(annotations.selected, base.annotations.selected),
+      groups: Object.fromEntries(
+        Object.keys(ALL_GROUPS).map((key) => [key, bool(groups[key], ALL_GROUPS[key as KindGroup])]),
+      ) as Record<KindGroup, boolean>,
+      query: str(annotations.query, base.annotations.query),
+      hideEmpty: bool(annotations.hideEmpty, base.annotations.hideEmpty),
+    },
+    externalFiles: strList(data.externalFiles),
+    fileMeta: meta,
+    collections: collectionList,
+    recentFiles: numMap(data.recentFiles),
+    books: scanned,
+    files: strList(data.files),
+    seeded: data.seeded === true,
+  };
+}
+
+const load = async (): Promise<Record<string, WorkspaceScope> | null> => {
   if (!isTauri()) return {};
   try {
     const raw = await loadWorkspaceScopes();
@@ -96,24 +186,11 @@ const load = async (): Promise<Record<string, WorkspaceScope>> => {
     const result: Record<string, WorkspaceScope> = {};
     for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
       if (!value || typeof value !== 'object') continue;
-      const data = value as Partial<WorkspaceScope>;
-      const base = blank();
-      result[id] = {
-        library: { ...base.library, ...(data.library ?? {}) },
-        libraryView: { ...base.libraryView, ...(data.libraryView ?? {}) },
-        annotations: { ...base.annotations, ...(data.annotations ?? {}) },
-        externalFiles: Array.isArray(data.externalFiles) ? data.externalFiles : [],
-        fileMeta: data.fileMeta && typeof data.fileMeta === 'object' ? data.fileMeta : {},
-        collections: Array.isArray(data.collections) ? data.collections : [],
-        recentFiles: data.recentFiles && typeof data.recentFiles === 'object' ? data.recentFiles : {},
-        books: data.books && typeof data.books === 'object' ? data.books : {},
-        files: Array.isArray(data.files) ? data.files : [],
-        seeded: data.seeded === true,
-      };
+      result[id] = sanitizeScope(value as Record<string, unknown>, blank());
     }
     return result;
   } catch {
-    return {};
+    return null;
   }
 };
 
@@ -124,12 +201,21 @@ const saver = createSaver<Record<string, WorkspaceScope>>(
 
 export const useWorkspaceScopes = create<ScopeStore>((set, getState) => ({
   hydrated: false,
+  loadFailed: false,
   allWorkspaces: false,
   setAllWorkspaces: (allWorkspaces) => set({ allWorkspaces }),
   scopes: {},
   hydrate: async () => {
     if (getState().hydrated) return;
     const loaded = await load();
+    if (loaded === null) {
+      set({ scopes: {}, hydrated: true, loadFailed: true });
+      toast.error(
+        'Workspace data could not be read',
+        'Workspace organisation changes will not be saved until restart. Your original data was kept on disk.',
+      );
+      return;
+    }
     // Migrate the legacy global library data into the default workspace once.
     if (Object.keys(loaded).length === 0) {
       const settings = useSettings.getState();
@@ -141,14 +227,14 @@ export const useWorkspaceScopes = create<ScopeStore>((set, getState) => ({
         recentFiles: { ...settings.recentFiles },
       };
     }
-    set({ scopes: loaded, hydrated: true });
+    set({ scopes: loaded, hydrated: true, loadFailed: false });
   },
   get: (workspaceId) => getState().scopes[workspaceId] ?? blank(),
   set: (workspaceId, patch) =>
     set((state) => {
       const current = state.scopes[workspaceId] ?? blank();
       const scopes = { ...state.scopes, [workspaceId]: { ...current, ...patch } };
-      saver.schedule(scopes);
+      if (!state.loadFailed) saver.schedule(scopes);
       return { scopes };
     }),
   setLibrary: (workspaceId, patch) =>
@@ -180,7 +266,7 @@ export const useWorkspaceScopes = create<ScopeStore>((set, getState) => ({
         recentFiles: { ...to.recentFiles, ...(from.recentFiles[path] !== undefined ? { [path]: from.recentFiles[path] } : {}) },
       };
       const scopes = { ...state.scopes, [fromId]: nextFrom, [toId]: nextTo };
-      saver.schedule(scopes);
+      if (!state.loadFailed) saver.schedule(scopes);
       return { scopes };
     }),
   forget: (workspaceId) =>
@@ -188,7 +274,7 @@ export const useWorkspaceScopes = create<ScopeStore>((set, getState) => ({
       if (!(workspaceId in state.scopes)) return state;
       const scopes = { ...state.scopes };
       delete scopes[workspaceId];
-      saver.schedule(scopes);
+      if (!state.loadFailed) saver.schedule(scopes);
       return { scopes };
     }),
 }));

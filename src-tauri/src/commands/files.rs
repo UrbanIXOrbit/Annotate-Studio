@@ -43,14 +43,15 @@ pub async fn write_external_copy(
         return Err("Malformed binary payload".into());
     }
     let header_len = u32::from_le_bytes(body[..4].try_into().unwrap()) as usize;
-    if body.len() < 4 + header_len {
-        return Err("Malformed binary payload".into());
-    }
+    let data_start = 4usize
+        .checked_add(header_len)
+        .filter(|end| *end <= body.len())
+        .ok_or_else(|| "Malformed binary payload".to_string())?;
     #[derive(Deserialize)]
     struct CopyTarget {
         path: String,
     }
-    let target: CopyTarget = serde_json::from_slice(&body[4..4 + header_len])
+    let target: CopyTarget = serde_json::from_slice(&body[4..data_start])
         .map_err(|e| format!("Malformed payload header: {e}"))?;
     let full = PathBuf::from(target.path.trim());
     if !full.is_absolute() {
@@ -63,7 +64,17 @@ pub async fn write_external_copy(
     if let Some(parent) = full.parent() {
         std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
     }
-    std::fs::write(&full, &body[4 + header_len..]).map_err(|e| io_error(&target.path, e))
+    std::fs::write(&full, &body[data_start..]).map_err(|e| io_error(&target.path, e))
+}
+
+/// Persist a grant for a path the user chose through a file dialog.
+#[tauri::command(async)]
+pub fn grant_external_path(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> Result<(), String> {
+    crate::external_access::grant_path(&app, &state, Path::new(path.trim()))
 }
 
 #[derive(Debug, Clone, Serialize)]

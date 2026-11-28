@@ -261,7 +261,7 @@ export default function GraphView() {
                 y1={from.y}
                 x2={to.x}
                 y2={to.y}
-                className={cn('graph-edge', edge.kind === 'connector' && 'graph-edge-connector', active && 'graph-edge-active', neighborhood && !active && 'graph-edge-dim')}
+                className={cn('graph-edge', edge.kind === 'connector' && 'graph-edge-connector', edge.kind === 'auto' && 'graph-edge-auto', active && 'graph-edge-active', neighborhood && !active && 'graph-edge-dim')}
               />
             );
           })}

@@ -2,7 +2,7 @@
 
 import { useEffect } from 'react';
 import { getStudyStats, isTauri, logStudyActivity } from '@/lib/tauri-commands';
-import { flushAll, setSaveErrorReporter } from '@/lib/persist';
+import { flushAll, hadWriteFailure, setSaveErrorReporter } from '@/lib/persist';
 import { notify } from '@/lib/notify';
 import { playChime } from '@/lib/sound';
 import { isEditableTarget, isModalOpen } from '@/lib/utils';
@@ -13,11 +13,14 @@ import { useApp } from '@/store/app';
 import { isDue, isNewCard, useFlashcards } from '@/store/flashcards';
 import { useLibrary } from '@/store/library';
 import { usePomodoro, type PomodoroPhase } from '@/store/pomodoro';
+import { openShortcuts } from '@/lib/help';
+import { appConfirm } from '@/lib/ui-dialogs';
 import { useProviders } from '@/store/providers';
 import { useSettings } from '@/store/settings';
 import { useWorkspaceScopes } from '@/store/workspace-scopes';
 import { useAnnotations } from '@/store/annotations';
-import { useCanvas } from '@/store/canvas';
+import { useFocus } from '@/store/focus';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { toast } from '@/store/toast';
 
 const PHASE_LABEL: Record<PomodoroPhase, string> = {
@@ -41,13 +44,14 @@ function startApp(): Promise<void> {
       }
     };
     await step('load settings', () => useSettings.getState().hydrate());
-    await step('load workspace views', async () => {
-      await useWorkspaceScopes.getState().hydrate();
+    await step('load workspace views', () => useWorkspaceScopes.getState().hydrate());
+    await step('load the workspace', async () => {
+      // The canvas must hydrate first: library.refresh() reads the active
+      // workspace to decide which files and metadata belong in its library.
+      await useCanvas.getState().hydrate();
       const id = useCanvas.getState().activeWorkspaceId;
       useAnnotations.getState().adoptBooks(useWorkspaceScopes.getState().scopes[id]?.books ?? {});
-    });
-    await step('load the workspace', async () => {
-      await Promise.all([useCanvas.getState().hydrate(), useLibrary.getState().refresh()]);
+      await useLibrary.getState().refresh();
     });
     await step('migrate inline notes', () => migrateInlineNotes());
     await step('register external resources', () => registerExternalResources());
@@ -148,13 +152,53 @@ export function useAppEngines() {
     };
   }, []);
 
+  // Focus mode is tied to the canvas and the active workspace; leaving either
+  // always restores the normal layout.
+  const currentView = useApp((state) => state.currentView);
+  const activeWorkspaceId = useCanvas((state) => state.activeWorkspaceId);
+  useEffect(() => {
+    useFocus.getState().exit();
+  }, [currentView, activeWorkspaceId]);
+
+  useEffect(() => {
+    const onFocusKey = (event: KeyboardEvent) => {
+      const key = event.key.toLowerCase();
+      if (key !== 'f' && event.key !== 'Escape') return;
+      if (event.ctrlKey || event.metaKey || event.altKey) return;
+      const focusedId = useFocus.getState().focusedId;
+      if (event.key === 'Escape') {
+        if (!focusedId) return;
+        // A capture selection owns Escape while it is active.
+        if (document.querySelector('.pdf-capture-rect')) return;
+        event.preventDefault();
+        useFocus.getState().exit();
+        return;
+      }
+      if (isModalOpen() || isEditableTarget(event.target)) return;
+      if (useApp.getState().currentView !== 'canvas') return;
+      event.preventDefault();
+      if (focusedId) {
+        useFocus.getState().exit();
+        return;
+      }
+      const resource = activeWorkspace(useCanvas.getState()).resources.find(
+        (candidate) => candidate.id === useCanvas.getState().selectedId && (candidate.type === 'pdf' || candidate.type === 'book'),
+      );
+      if (!resource) return;
+      if (resource.maximized) useCanvas.getState().toggleMaximize(resource.id);
+      useFocus.getState().enter(resource.id);
+    };
+    window.addEventListener('keydown', onFocusKey);
+    return () => window.removeEventListener('keydown', onFocusKey);
+  }, []);
+
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
         if (isModalOpen() || isEditableTarget(event.target)) return;
         if (useApp.getState().currentView === 'books') return; // Books owns its own ? help
         event.preventDefault();
-        window.dispatchEvent(new Event('annotate:show-shortcuts'));
+        openShortcuts();
         return;
       }
       if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
@@ -198,6 +242,12 @@ export function useAppEngines() {
             // close explicitly — a timeout would cut off in-flight saves.
             event.preventDefault();
             await flushAll();
+            if (hadWriteFailure()) {
+              const proceed = await appConfirm(
+                'Some changes could not be saved. Quitting now may lose them. Quit anyway?',
+              );
+              if (!proceed) return;
+            }
             const window_ = getCurrentWindow();
             await window_.destroy();
           })

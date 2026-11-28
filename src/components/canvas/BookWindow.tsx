@@ -8,7 +8,7 @@ import { Overlayer } from 'foliate-js/overlayer.js';
 import type { FoliateRelocateDetail, FoliateTocItem, FoliateView } from 'foliate-js/view.js';
 import { createBookView, ensureFoliateModule, openBook } from '@/lib/book-engine';
 import {
-  readFileBytes, readExternalFileBytes, fileFingerprint, saveRecoveryFile, writeExternalCopy, type FileFingerprint,
+  readFileBytes, readExternalFileBytes, fileFingerprint, grantExternalPath, saveRecoveryFile, writeExternalCopy, type FileFingerprint,
 } from '@/lib/tauri-commands';
 import { registerWindowKeyHandler } from '@/lib/window-keys';
 import { copyText, stripExtension } from '@/lib/utils';
@@ -594,6 +594,7 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
               const target = await save({ filters: [{ name: 'Annotation JSON', extensions: ['json'] }] });
               if (!target) return;
               await writeExternalCopy(target, new TextEncoder().encode(JSON.stringify(bookConflict.set, null, 2)));
+              await grantExternalPath(target).catch(() => undefined);
               setBookConflict(null);
               toast.success('Saved a copy of your annotations');
             } catch (error) {

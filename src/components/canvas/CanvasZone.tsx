@@ -10,8 +10,10 @@ import {
   Headphones,
   ImagePlus,
   LayoutDashboard,
+  ListTree,
   Lock,
   Maximize,
+  Network,
   Mic,
   Minus,
   NotebookPen,
@@ -23,12 +25,16 @@ import {
   Unlock,
 } from 'lucide-react';
 import CanvasViewport from './CanvasViewport';
+import MindmapOutlinePanel from './MindmapOutlinePanel';
+import BoardSwitcher from './BoardSwitcher';
 import ActivityPanel from './ActivityPanel';
 import Popover from '@/components/ui/Popover';
 import { MenuList } from '@/components/ui/ContextMenu';
 import { useActiveWorkspace, useCanvas } from '@/store/canvas';
 import { useApp } from '@/store/app';
 import { useSettings } from '@/store/settings';
+import { createMindmap } from '@/lib/mindmap-actions';
+import { useOutlinePanel } from '@/store/outline-panel';
 import { addWebArticle, createNewNote, pickAndImport } from '@/lib/workspace-actions';
 import { cn } from '@/lib/utils';
 
@@ -89,9 +95,28 @@ function CanvasToolbar() {
   return (
     <div className="canvas-toolbar">
 
+      <BoardSwitcher />
+      <div className="toolbar-divider" />
       <button type="button" className="toolbar-btn" onClick={() => void pickAndImport('pdf')} title="Open external PDF — edits the original file" aria-label="Open external PDF — edits the original file">
         <FilePlus2 size={14} />
         <span className="toolbar-label">PDF</span>
+      </button>
+      <button
+        type="button"
+        className="toolbar-btn"
+        onClick={() => {
+          const id = createMindmap();
+          useOutlinePanel.getState().openOutline(id);
+        }}
+        title="Create a new outline"
+        aria-label="Create a new outline"
+      >
+        <ListTree size={14} />
+        <span className="toolbar-label">Outline</span>
+      </button>
+      <button type="button" className="toolbar-btn" onClick={() => createMindmap()} title="New mind map" aria-label="New mind map">
+        <Network size={14} />
+        <span className="toolbar-label">Mind map</span>
       </button>
       <button type="button" className="toolbar-btn" onClick={() => void createNewNote()} title="New note (Ctrl+Alt+N)" aria-label="New note (Ctrl+Alt+N)">
         <NotebookPen size={14} />
@@ -163,6 +188,7 @@ export default function CanvasZone() {
     <div className="canvas-zone">
       <CanvasToolbar />
       <CanvasViewport />
+      <MindmapOutlinePanel />
     </div>
   );
 }

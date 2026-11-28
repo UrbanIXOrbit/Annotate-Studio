@@ -5,10 +5,6 @@ import { planDragDelta, snapToUnit } from '@/lib/layout';
 import { useAlignmentGuides } from '@/store/guides';
 import type { Connector } from '@/lib/connectors';
 
-export function snapValue(value: number, enabled: boolean): number {
-  return snapToUnit(value, enabled);
-}
-
 /** Expand `ids` across the link graph: every window reachable from them over
  * connectors (edges used in both directions), so a shift-drag can carry the
  * windows they are chained to as one rigid group. */

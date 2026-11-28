@@ -1,7 +1,8 @@
 'use client';
 
 import React from 'react';
-import {
+import { Layers3,
+
   ChevronsLeft,
   ChevronsRight,
   FileQuestion,
@@ -34,6 +35,7 @@ const NAV: NavItem[] = [
   { view: 'inbox', label: 'Inbox', icon: <Inbox size={19} />, shortcut: shortcutFor('inbox') },
   { view: 'books', label: 'Books', icon: <FileStack size={19} />, shortcut: shortcutFor('books') },
   { view: 'annotations', label: 'Annotations', icon: <Highlighter size={19} />, shortcut: shortcutFor('annotations') },
+  { view: 'cards', label: 'Card Library', icon: <Layers3 size={19} />, shortcut: shortcutFor('cards') },
   { view: 'flashcards', label: 'Flashcards', icon: <Layers size={19} />, shortcut: shortcutFor('flashcards') },
   { view: 'exams', label: 'Exams', icon: <FileQuestion size={19} />, shortcut: shortcutFor('exams') },
   { view: 'pomodoro', label: 'Pomodoro', icon: <Timer size={19} />, shortcut: shortcutFor('pomodoro') },

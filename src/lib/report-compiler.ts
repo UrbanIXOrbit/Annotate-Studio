@@ -5,6 +5,7 @@
  * the existing note-export pipeline. No store imports.
  */
 import { escapeMarkdown, type ReportItem } from './annotations.ts';
+import { formatExportDate } from './export-date.ts';
 import { stripFrontMatter } from './note-export.ts';
 import { formatClip, type CardClip } from './note-clip.ts';
 import { parseMarkdown, inlineText } from './markdown.ts';
@@ -254,6 +255,4 @@ export function compileReport(input: CompileInput): { markdown: string; stats: C
   };
 }
 
-function formatExportDate(date: Date): string {
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-}
+

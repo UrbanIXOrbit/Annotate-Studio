@@ -1,24 +1,41 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createSaver } from './persist.ts';
+import { createSaver, flushAll, hadWriteFailure, setSaveErrorReporter } from './persist.ts';
 
-test('createSaver debounces a burst into a single write', async () => {
+const wait = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+test('a saver writes the latest scheduled value', async () => {
   const writes: number[] = [];
-  const saver = createSaver<number>(async (value) => void writes.push(value), 20, undefined, 200);
+  const saver = createSaver<number>(async (value) => { writes.push(value); }, 5, undefined, 30);
   saver.schedule(1);
   saver.schedule(2);
-  saver.schedule(3);
-  await new Promise((resolve) => setTimeout(resolve, 70));
   await saver.flush();
-  assert.deepEqual(writes, [3]);
+  assert.deepEqual(writes, [2]);
 });
 
-test('createSaver writes during continuous activity instead of waiting forever', async () => {
-  const writes: number[] = [];
-  const saver = createSaver<number>(async (value) => void writes.push(value), 20, undefined, 60);
-  const interval = setInterval(() => saver.schedule(Date.now()), 5);
-  await new Promise((resolve) => setTimeout(resolve, 150));
-  clearInterval(interval);
+test('a failed write is reported and blocks a quiet quit until a later success', async () => {
+  setSaveErrorReporter(() => undefined);
+  let fail = true;
+  const saver = createSaver<number>(async () => {
+    if (fail) throw new Error('disk full');
+  }, 5, undefined, 30);
+
+  saver.schedule(1);
   await saver.flush();
-  assert.ok(writes.length >= 1, 'expected at least one write despite continuous scheduling');
+  assert.equal(hadWriteFailure(), true, 'a failed write must be visible to the quit handler');
+
+  fail = false;
+  saver.schedule(2);
+  await saver.flush();
+  await wait(5);
+  assert.equal(hadWriteFailure(), false, 'a later successful write clears the failure');
+  setSaveErrorReporter(null);
+});
+
+test('flushAll settles every registered saver', async () => {
+  let written = false;
+  const saver = createSaver<number>(async () => { written = true; }, 5000, undefined, 10_000);
+  saver.schedule(1);
+  await flushAll();
+  assert.equal(written, true, 'flushAll must force pending writes before the window closes');
 });

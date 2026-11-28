@@ -13,6 +13,10 @@ export interface Group {
   color: string;
   members: string[];
   collapsed: boolean;
+  /** Set when the group is generated from a card property. */
+  sourceProperty?: string;
+  /** Property value this generated group represents (empty = no value). */
+  sourceValue?: string;
 }
 
 export const GROUP_PAD = 28;

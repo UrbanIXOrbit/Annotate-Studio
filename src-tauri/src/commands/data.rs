@@ -4,7 +4,7 @@ use tauri::State;
 
 use crate::analytics::StudyStats;
 use crate::state::AppState;
-use crate::storage::{read_json, read_json_or_default, write_json};
+use crate::storage::{read_json, read_json_or_default, read_json_strict, write_json};
 
 #[tauri::command]
 pub fn get_data_dir(state: State<'_, AppState>) -> String {
@@ -13,7 +13,25 @@ pub fn get_data_dir(state: State<'_, AppState>) -> String {
 
 #[tauri::command(async)]
 pub fn load_workspace_scopes(state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(read_json(&state.paths.workspace_scopes).unwrap_or(Value::Null))
+    let path = &state.paths.workspace_scopes;
+    // A missing file is a fresh install. An unreadable or corrupt file must be
+    // reported so the renderer never mistakes it for one and overwrites it.
+    if !path.exists() {
+        return Ok(Value::Null);
+    }
+    let data = std::fs::read(path)
+        .map_err(|error| format!("Could not read workspace scopes: {error}"))?;
+    if data.iter().all(|byte| byte.is_ascii_whitespace()) {
+        return Ok(Value::Null);
+    }
+    match serde_json::from_slice::<Value>(&data) {
+        Ok(value) if value.is_object() => Ok(value),
+        Ok(_) => Err("Workspace scopes are not an object".into()),
+        Err(error) => {
+            crate::storage::quarantine(path);
+            Err(format!("Workspace scopes could not be parsed: {error}"))
+        }
+    }
 }
 
 #[tauri::command(async)]
@@ -26,7 +44,7 @@ pub fn save_workspace_scopes(state: State<'_, AppState>, scopes: Value) -> Resul
 
 #[tauri::command(async)]
 pub fn load_canvas_state(state: State<'_, AppState>) -> Result<Value, String> {
-    Ok(read_json(&state.paths.canvas_state).unwrap_or(Value::Null))
+    Ok(read_json_strict(&state.paths.canvas_state)?.unwrap_or(Value::Null))
 }
 
 #[tauri::command(async)]
@@ -58,7 +76,7 @@ pub fn save_settings(state: State<'_, AppState>, settings: Value) -> Result<(), 
 
 #[tauri::command(async)]
 pub fn load_exams(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    Ok(read_json_or_default(&state.paths.exams))
+    Ok(read_json_strict(&state.paths.exams)?.unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -97,7 +115,7 @@ pub fn save_collections(
 
 #[tauri::command(async)]
 pub fn load_chat_sessions(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    Ok(read_json_or_default(&state.paths.chat_sessions))
+    Ok(read_json_strict(&state.paths.chat_sessions)?.unwrap_or_default())
 }
 
 #[tauri::command(async)]
@@ -126,6 +144,15 @@ pub fn log_study_activity(
     duration_seconds: u64,
     metadata: Option<String>,
 ) -> Result<(), String> {
+    let settings = crate::storage::read_json::<serde_json::Value>(&state.paths.settings);
+    let tracking = settings
+        .as_ref()
+        .and_then(|value| value.get("trackStudyActivity"))
+        .and_then(|value| value.as_bool())
+        .unwrap_or(true);
+    if !tracking {
+        return Ok(());
+    }
     state
         .analytics
         .log(&activity_type, &label, duration_seconds, metadata)
@@ -134,4 +161,14 @@ pub fn log_study_activity(
 #[tauri::command(async)]
 pub fn get_study_stats(state: State<'_, AppState>) -> Result<StudyStats, String> {
     state.analytics.stats()
+}
+
+#[tauri::command(async)]
+pub fn get_recent_activity(state: State<'_, AppState>) -> Result<Vec<crate::analytics::StudyActivity>, String> {
+    state.analytics.recent(500)
+}
+
+#[tauri::command(async)]
+pub fn clear_study_activity(state: State<'_, AppState>) -> Result<(), String> {
+    state.analytics.clear()
 }

@@ -11,7 +11,7 @@ import { useBooks } from '@/store/books';
 import { useCanvas } from '@/store/canvas';
 import { useAnnotations } from '@/store/annotations';
 import { toast } from '@/store/toast';
-import { isTauri, pathExists, statExternalFile, type StudyFile } from '@/lib/tauri-commands';
+import { grantExternalPath, isTauri, pathExists, statExternalFile, type StudyFile } from '@/lib/tauri-commands';
 import { isExternalPath, baseName, stripExtension } from '@/lib/utils';
 
 type RefKind = 'file' | 'folder';
@@ -93,6 +93,7 @@ export default function ExternalRelinkDialog({ open, onClose }: { open: boolean;
     const { open: pick } = await import('@tauri-apps/plugin-dialog');
     const folder = await pick({ directory: true, multiple: false });
     if (!folder || Array.isArray(folder)) return;
+    await grantExternalPath(folder).catch(() => undefined);
     const next: Record<string, Mapping> = {};
     const fileRefs = missing.filter((ref) => ref.kind === 'file');
     if (fileRefs.length > 0) {

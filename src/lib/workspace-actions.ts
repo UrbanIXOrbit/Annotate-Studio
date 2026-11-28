@@ -4,6 +4,7 @@ import {
   createNote,
   deleteWorkspaceFile,
   getDataDir,
+  grantExternalPath,
   isTauri,
   readExternalFileBytes,
   readFileBytes,
@@ -21,7 +22,7 @@ import { BOOK_EXTENSIONS, extractBookText } from './book-engine';
 import { baseName, extensionOf, isExternalPath, stripExtension } from './utils';
 import { joinExternalPath, safeExternalName } from './external-paths';
 import { useApp } from '@/store/app';
-import { useCanvas, type AudioTrack, type OpenOptions, type ResourceType } from '@/store/canvas';
+import { useCanvas, type AudioTrack, type OpenOptions, type OpenResourceInput, type ResourceType } from '@/store/canvas';
 import { currentWorkspace } from '@/store/workspace-context';
 import { useWorkspaceScopes, workspaceFileReferences } from '@/store/workspace-scopes';
 import { confirmDialog, promptDialog } from '@/store/dialogs';
@@ -34,7 +35,6 @@ export { BOOK_EXTENSIONS };
 export { filePathsFromDataTransfer, joinExternalPath } from './external-paths';
 export const IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'webp', 'svg', 'bmp', 'avif'];
 export const NOTE_EXTENSIONS = ['md', 'markdown', 'mdx', 'txt', 'text'];
-export const DOCUMENT_EXTENSIONS = ['docx', 'odt'];
 export const AUDIO_EXTENSIONS = ['mp3', 'mp4', 'm4a', 'm4b', 'aac', 'wav', 'ogg', 'oga', 'opus', 'flac', 'webm', 'aiff', 'aif', 'wma'];
 export const VIDEO_EXTENSIONS = ['mp4', 'm4v', 'mov', 'webm', 'ogv', 'avi', 'mkv', '3gp', 'wmv', 'flv', 'mpeg', 'mpg'];
 
@@ -133,6 +133,13 @@ function openImported(files: StudyFile[], at?: { x: number; y: number }) {
   });
 }
 
+/** Open a resource and record it in Recent files, whichever path opened it. */
+function touchAndOpen(input: OpenResourceInput, options: OpenOptions): string {
+  const id = useCanvas.getState().openResource(input, options);
+  if (input.filePath) useSettings.getState().touchRecent(input.filePath);
+  return id;
+}
+
 /**
  * Opens dragged/picked files at their original paths — nothing is copied into
  * app storage. Each file is referenced in place on the canvas and, via
@@ -140,6 +147,7 @@ function openImported(files: StudyFile[], at?: { x: number; y: number }) {
  */
 export async function importPaths(paths: string[], at?: { x: number; y: number }): Promise<void> {
   if (paths.length === 0) return;
+  await Promise.all(paths.map((path) => grantExternalPath(path).catch(() => undefined)));
   let skipped = 0;
   paths.forEach((path, index) => {
     const name = baseName(path);
@@ -149,7 +157,7 @@ export async function importPaths(paths: string[], at?: { x: number; y: number }
       return;
     }
     const title = type === 'note' || type === 'audiobook' ? stripExtension(name) : name;
-    useCanvas.getState().openResource(
+    touchAndOpen(
       {
         type,
         title,
@@ -190,6 +198,7 @@ export async function ensureCaptureFolder(options: { title: string; message: str
         const folder = await pickFolder({ directory: true, multiple: false });
         if (typeof folder === 'string') {
           const clean = folder.replace(/[\\/]+$/, '');
+          await grantExternalPath(clean).catch(() => undefined);
           useSettings.getState().update({ captureFolder: clean });
           toast.success('Folder saved', 'Files with no original path will go there from now on.');
         }
@@ -264,10 +273,11 @@ export async function pickAndImport(kind: 'pdf' | 'image' | 'note' | 'audiobook'
   const selection = await open({ multiple: true, filters });
   if (!selection) return;
   const paths = Array.isArray(selection) ? selection : [selection];
+  await Promise.all(paths.map((path) => grantExternalPath(path).catch(() => undefined)));
   if (kind === 'pdf') {
     for (const path of paths) {
       const title = baseName(path);
-      useCanvas.getState().openResource(
+      touchAndOpen(
         { type: 'pdf', title, filePath: path },
         { at, isExternal: true, focusExisting: false },
       );
@@ -281,7 +291,7 @@ export async function pickAndImport(kind: 'pdf' | 'image' | 'note' | 'audiobook'
       return { path, title, mediaType: AUDIO_MEDIA_TYPES[ext] ?? 'application/octet-stream' };
     });
     if (tracks.length > 0) {
-      useCanvas.getState().openResource(
+      touchAndOpen(
         { type: 'audiobook', title: tracks.length === 1 ? tracks[0].title : stripExtension(tracks[0].title), filePath: tracks[0].path, tracks },
         { at, isExternal: true, focusExisting: false },
       );
@@ -291,7 +301,7 @@ export async function pickAndImport(kind: 'pdf' | 'image' | 'note' | 'audiobook'
   if (kind === 'video') {
     for (const path of paths) {
       const title = path.split(/[\\/]/).pop() || 'Video';
-      useCanvas.getState().openResource({ type: 'video', title, filePath: path }, { at, isExternal: true, focusExisting: false });
+      touchAndOpen({ type: 'video', title, filePath: path }, { at, isExternal: true, focusExisting: false });
     }
     return;
   }
@@ -324,6 +334,7 @@ export async function resolveNoteFolder(): Promise<string | null> {
     defaultPath,
   });
   if (typeof picked !== 'string') return null;
+  await grantExternalPath(picked).catch(() => undefined);
   settings.update({ noteFolder: picked });
   return picked;
 }
@@ -374,6 +385,8 @@ export async function renameFile(path: string, newName: string): Promise<StudyFi
     const notes = useNotes.getState();
     if (notes.buffers[path]?.dirty) await notes.save(path);
     await flushPdfSaves(path);
+    // Prevent a late save from re-adding the old path after the rename.
+    notes.invalidate(path);
     const file = isExternalPath(path)
       ? await renameExternalFile(path, trimmed)
       : await renameWorkspaceFile(path, trimmed);

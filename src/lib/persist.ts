@@ -2,6 +2,15 @@ type Flushable = () => Promise<void>;
 
 const flushers = new Set<Flushable>();
 let saveErrorReporter: ((error: unknown) => void) | null = null;
+let lastWriteError: unknown = null;
+
+/** True if a store write has failed and not since succeeded. */
+export function hadWriteFailure(): boolean {
+  return lastWriteError !== null;
+}
+export function clearWriteFailure(): void {
+  lastWriteError = null;
+}
 
 /** Lets the app surface a single, visible warning for any failed store write. */
 export function setSaveErrorReporter(reporter: ((error: unknown) => void) | null): void {
@@ -31,10 +40,17 @@ export function createSaver<T>(
     const job = latest;
     latest = null;
     if (job) {
-      chain = chain.then(() => write(job.value)).catch((error) => {
-        onError?.(error);
-        saveErrorReporter?.(error);
-      });
+      chain = chain.then(() => write(job.value)).then(
+        () => {
+          // A later successful write clears an earlier transient failure.
+          lastWriteError = null;
+        },
+        (error) => {
+          lastWriteError = error;
+          onError?.(error);
+          saveErrorReporter?.(error);
+        },
+      );
     }
     return chain;
   };
@@ -62,4 +78,9 @@ export function registerFlusher(flush: Flushable): () => void {
 
 export async function flushAll(): Promise<void> {
   await Promise.allSettled(Array.from(flushers, (flush) => flush()));
+}
+
+/** True if any pending write failed during the final flush. */
+export function flushHadFailure(): boolean {
+  return hadWriteFailure();
 }

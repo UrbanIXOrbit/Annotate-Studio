@@ -25,6 +25,7 @@ pub struct DataPaths {
     pub analytics_dir: PathBuf,
     pub backups_dir: PathBuf,
     pub workspace_scopes: PathBuf,
+    pub external_grants: PathBuf,
 }
 
 impl DataPaths {
@@ -42,6 +43,7 @@ impl DataPaths {
             analytics_dir: workspace.join("analytics"),
             backups_dir: workspace.join("backups"),
             workspace_scopes: workspace.join("workspace-scopes.json"),
+            external_grants: workspace.join("external-grants.json"),
         }
     }
 }
@@ -155,6 +157,18 @@ impl AppState {
         })?;
         let paths = DataPaths::new(&workspace);
 
+        // Migrate legacy persisted grants before any untrusted content loads.
+        // From now on only dialog-chosen paths can be added to this store.
+        let seeded = AppState {
+            workspace: workspace.clone(),
+            paths: paths.clone(),
+            ai_router: Mutex::new(AIRouter::new()),
+            flashcards: Mutex::new(SpacedRepetitionEngine::new()),
+            analytics: Analytics::new(paths.analytics_dir.clone()),
+            generations: Generations::default(),
+        };
+        crate::external_access::seed_grants(&seeded);
+
         let mut flashcards = SpacedRepetitionEngine::load(paths.flashcards.clone());
         migrate_card_qualities(&mut flashcards, &paths.legacy_card_qualities);
 
@@ -176,7 +190,7 @@ impl AppState {
     pub fn reload(&self) -> Result<(), String> {
         {
             let mut engine = self.flashcards.lock().map_err(lock_error)?;
-            engine.reload();
+            engine.reload()?;
             migrate_card_qualities(&mut engine, &self.paths.legacy_card_qualities);
         }
         let mut router = self.ai_router.lock().map_err(lock_error)?;

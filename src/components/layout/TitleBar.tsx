@@ -7,6 +7,7 @@ import { useApp } from '@/store/app';
 import { usePomodoro } from '@/store/pomodoro';
 import { useWorkspaceScopes } from '@/store/workspace-scopes';
 import { cn, formatDuration } from '@/lib/utils';
+import { openShortcuts } from '@/lib/help';
 
 function PomodoroChip() {
   const status = usePomodoro((state) => state.status);
@@ -70,7 +71,7 @@ export default function TitleBar() {
       <button
         type="button"
         className="tool-btn"
-        onClick={() => window.dispatchEvent(new Event('annotate:show-shortcuts'))}
+        onClick={openShortcuts}
         title="Keyboard shortcuts (?)" aria-label="Keyboard shortcuts (?)"
       >
         ?

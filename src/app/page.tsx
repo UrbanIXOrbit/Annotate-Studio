@@ -15,6 +15,7 @@ import ScratchCaptureDialog from '@/components/canvas/ScratchCaptureDialog';
 import WorkspaceHealthDialog from '@/components/study/WorkspaceHealthDialog';
 import { useAppEngines } from '@/components/app/useAppEngines';
 import { useApp } from '@/store/app';
+import { useFocus } from '@/store/focus';
 import { cn } from '@/lib/utils';
 
 const CanvasZone = dynamic(() => import('@/components/canvas/CanvasZone'), { ssr: false });
@@ -22,6 +23,7 @@ const ChatPanel = dynamic(() => import('@/components/chatbot/ChatPanel'), { ssr:
 const LibraryTab = dynamic(() => import('@/components/study/LibraryTab'), { ssr: false });
 const InboxTab = dynamic(() => import('@/components/study/InboxTab'), { ssr: false });
 const AnnotationsTab = dynamic(() => import('@/components/study/AnnotationsTab'), { ssr: false });
+const CardLibraryTab = dynamic(() => import('@/components/study/CardLibraryTab'), { ssr: false });
 const FlashcardsTab = dynamic(() => import('@/components/study/flashcards/FlashcardsTab'), { ssr: false });
 const ExamsTab = dynamic(() => import('@/components/study/exams/ExamsTab'), { ssr: false });
 const PomodoroTab = dynamic(() => import('@/components/study/PomodoroTab'), { ssr: false });
@@ -33,9 +35,10 @@ export default function Home() {
   useAppEngines();
   const view = useApp((state) => state.currentView);
   const onCanvas = view === 'canvas';
+  const focusedId = useFocus((state) => state.focusedId);
 
   return (
-    <div className="app">
+    <div className={cn('app', focusedId && 'focus-mode')}>
       <TitleBar />
       <div className="app-body">
         <Sidebar />
@@ -49,6 +52,7 @@ export default function Home() {
                 {view === 'library' && <LibraryTab />}
                 {view === 'inbox' && <InboxTab />}
                 {view === 'annotations' && <AnnotationsTab />}
+            {view === 'cards' && <CardLibraryTab />}
                 {view === 'flashcards' && <FlashcardsTab />}
                 {view === 'exams' && <ExamsTab />}
                 {view === 'pomodoro' && <PomodoroTab />}

@@ -8,7 +8,10 @@ import { bookLabel } from '@/lib/note-clip';
 import { isDefaultView, mergePdfView, migratePdfViews, pruneViews, removePdfView, renamePdfView, type PdfViewState } from '@/lib/pdf-view';
 import { mergeBookView, migrateBookViews, pruneBookViews, removeBookView, renameBookView, type BookViewState } from '@/lib/book-view';
 import { clamp, isExternalPath, uid } from '@/lib/utils';
-import { estimateCardSize, planCardPosition } from '@/lib/cards';
+import { CARD_COLORS, estimateCardSize, planCardPosition } from '@/lib/cards';
+import { autoSides as mapAutoSides, descendants as mapDescendants } from '@/lib/mindmap';
+import type { OutlineChange } from '@/lib/mindmap-outline';
+import { legacyProperties, normalizePropertyValue, sanitizeCardProperties, SELECT_COLORS, type CardProperty, type PropertyType } from '@/lib/card-properties';
 import { canvasPointer, pointerOverCanvas } from '@/lib/canvas-pointer';
 import { useLibrary } from '@/store/library';
 import { useSettings } from '@/store/settings';
@@ -18,7 +21,7 @@ import { normalizeWorkspaceColor, normalizeWorkspaceDescription, normalizeWorksp
 import { setCurrentWorkspace } from './workspace-context';
 import { migrateConnectors, sameConnection, type Connector, type Point, type Side } from '@/lib/connectors';
 
-export type ResourceType = 'pdf' | 'note' | 'image' | 'card' | 'book' | 'audiobook' | 'video' | 'article' | 'recorder';
+export type ResourceType = 'pdf' | 'note' | 'image' | 'card' | 'book' | 'audiobook' | 'video' | 'article' | 'recorder' | 'board';
 
 export interface ArticleHighlight {
   id: string;
@@ -67,6 +70,20 @@ export interface Resource {
   note?: string;
   /** Cards only: captured image stored in app-owned files, shown inline. */
   imagePath?: string;
+  /** Board links only: the board this window opens. */
+  boardId?: string;
+  /** Board links only: workspace containing the target board (defaults to current). */
+  boardWorkspaceId?: string;
+  /** Cards only: user-defined properties, each with its own definition and value. */
+  cardProps?: CardProperty[];
+  /** Cards only: starred flag. */
+  starred?: boolean;
+  /** Cards only: tags. */
+  tags?: string[];
+  /** Cards only: this card is a mind-map node. */
+  mindmap?: { collapsed?: boolean };
+  /** Hidden by a collapsed mind-map branch; excluded from the canvas like a collapsed group. */
+  hidden?: boolean;
   x: number;
   y: number;
   width: number;
@@ -95,6 +112,15 @@ export interface Workspace {
   /** Archived workspaces are hidden from normal use but kept intact. */
   archived?: boolean;
   archivedAt?: number;
+}
+
+export interface Board {
+  id: string;
+  name: string;
+  resources: Resource[];
+  connectors: Connector[];
+  groups: Group[];
+  view: CanvasView;
 }
 
 export interface Rect {
@@ -140,6 +166,7 @@ export const DEFAULT_SIZES: Record<ResourceType, { width: number; height: number
   video: { width: 720, height: 480 },
   article: { width: 760, height: 880 },
   recorder: { width: 560, height: 360 },
+  board: { width: 360, height: 240 },
 };
 
 const MIN_CARD_WIDTH = 240;
@@ -156,9 +183,12 @@ export interface OpenResourceInput {
   title: string;
   filePath?: string;
   content?: string;
+  note?: string;
   articleUrl?: string;
   articleHighlights?: ArticleHighlight[];
   tracks?: AudioTrack[];
+  boardId?: string;
+  boardWorkspaceId?: string;
   width?: number;
   height?: number;
 }
@@ -264,6 +294,17 @@ export interface ViewsSlice {
 export interface WorkspacesSlice {
   workspaces: Workspace[];
   activeWorkspaceId: string;
+  boards: Record<string, Board[]>;
+  activeBoardId: string;
+  boardHistory: Array<{ workspaceId: string; boardId: string }>;
+  createBoard: (name: string) => string;
+  renameBoard: (id: string, name: string) => void;
+  switchBoard: (id: string, workspaceId?: string) => void;
+  goBackBoard: () => void;
+  moveBoard: (id: string, direction: -1 | 1) => void;
+  deleteBoard: (id: string) => void;
+  /** Move a resource from the current canvas into another canvas. */
+  moveResourceToBoard: (resourceId: string, targetWorkspaceId: string, targetBoardId: string) => void;
   hydrate: () => Promise<void>;
   switchWorkspace: (id: string) => void;
   createWorkspace: (name: string) => void;
@@ -276,10 +317,38 @@ export interface WorkspacesSlice {
   panBy: (dx: number, dy: number) => void;
   zoomAt: (zoom: number, anchor?: { x: number; y: number }) => void;
   resetZoom: () => void;
-  fitToContent: (ids?: string[]) => void;
+  fitToContent: (ids?: string[], rightInset?: number) => void;
   focusResource: (id: string) => void;
   openResource: (input: OpenResourceInput, options?: OpenOptions) => string;
   addCard: (input: CardInput) => string;
+  setCardProperty: (id: string, propertyId: string, value: string, record?: boolean) => void;
+  /** Apply a batch of card edits as one undo step. `source: null` clears the source. */
+  applyCardEdits: (id: string, edits: {
+    title?: string;
+    content?: string;
+    note?: string;
+    color?: string;
+    source?: CardSource | null;
+    cardProps?: CardProperty[];
+    tags?: string[];
+    starred?: boolean;
+  }) => void;
+  addCardProperty: (id: string, name: string, type: 'text' | 'select' | 'date' | 'number') => void;
+  /** Add the same property definition to cards that do not have it yet, as one undo step. */
+  addSharedCardProperty: (ids: string[], name: string, type: PropertyType, options: string[]) => void;
+  updateCardProperty: (id: string, propertyId: string, patch: Partial<CardProperty>) => void;
+  removeCardProperty: (id: string, propertyId: string) => void;
+  toggleCardStar: (id: string) => void;
+  setCardTags: (id: string, tags: string[]) => void;
+  /** Arrange cards into generated groups based on a card property. */
+  groupByProperty: (propertyName: string, options: Array<{ value: string; color: string }>) => void;
+  clearPropertyGroups: () => void;
+  /** Group cards on the canvas by tag or source book. */
+  groupCardsByField: (field: 'tag' | 'book', options: Array<{ value: string; color: string }>) => void;
+  /** Add a mind-map node and its connector as one undo step. */
+  addMindmapNode: (parentId: string, center: Point, title: string, color?: string) => string | null;
+  /** Apply a parsed outline edit as one undo step. */
+  applyOutlineChange: (change: OutlineChange) => void;
   addConnector: (input: ConnectorInput) => string | null;
   updateConnector: (id: string, patch: Partial<Omit<Connector, 'id'>>) => void;
   removeConnector: (id: string) => void;
@@ -318,6 +387,8 @@ export interface WorkspacesSlice {
 /** The whole canvas store: slices merged, plus the hydration flag. */
 export interface CanvasStore extends WorkspacesSlice, ViewsSlice, SelectionSlice, UiSlice, HistorySlice {
   hydrated: boolean;
+  /** Saved canvas state could not be read; writes are suspended to protect it. */
+  loadFailed: boolean;
 }
 
 export function activeWorkspace(state: Pick<CanvasStore, 'workspaces' | 'activeWorkspaceId'>): Workspace {
@@ -367,7 +438,7 @@ function normalizeViewPath(raw: string): string {
 }
 
 function isResourceType(value: unknown): value is ResourceType {
-  return value === 'pdf' || value === 'note' || value === 'image' || value === 'card' || value === 'book' || value === 'audiobook' || value === 'video' || value === 'article' || value === 'recorder';
+  return value === 'pdf' || value === 'note' || value === 'image' || value === 'card' || value === 'book' || value === 'audiobook' || value === 'video' || value === 'article' || value === 'recorder' || value === 'board';
 }
 
 function migrateResource(raw: unknown, index: number): Resource | null {
@@ -429,6 +500,22 @@ function migrateResource(raw: unknown, index: number): Resource | null {
   const color = type === 'card' && typeof data.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(data.color) ? data.color : undefined;
   const note = type === 'card' && typeof data.note === 'string' ? data.note : undefined;
   const imagePath = type === 'card' && typeof data.imagePath === 'string' ? data.imagePath : undefined;
+  const boardId = type === 'board' && typeof data.boardId === 'string' && data.boardId.trim() ? data.boardId : undefined;
+  const boardWorkspaceId = type === 'board' && typeof data.boardWorkspaceId === 'string' && data.boardWorkspaceId.trim() ? data.boardWorkspaceId : undefined;
+  const cardProps = type === 'card'
+    ? (data.cardProps !== undefined
+        ? sanitizeCardProperties(data.cardProps)
+        : data.properties && typeof data.properties === 'object'
+          ? legacyProperties(Object.fromEntries(
+              Object.entries(data.properties as Record<string, unknown>)
+                .filter((entry): entry is [string, string] => typeof entry[1] === 'string')
+                .slice(0, 40),
+            ))
+          : undefined)
+    : undefined;
+  const cardTags = type === 'card' && Array.isArray(data.tags)
+    ? data.tags.filter((tag): tag is string => typeof tag === 'string' && !!tag.trim()).slice(0, 30)
+    : undefined;
   return {
     id: typeof data.id === 'string' && data.id ? data.id : uid(),
     type,
@@ -442,6 +529,11 @@ function migrateResource(raw: unknown, index: number): Resource | null {
     color,
     note,
     imagePath,
+    boardId,
+    boardWorkspaceId,
+    cardProps,
+    starred: type === 'card' && data.starred === true,
+    tags: cardTags,
     x: finiteOr(baseX, 80 + index * 32),
     y: finiteOr(baseY, 80 + index * 32),
     width: Math.max(min.width, finiteOr(baseW, defaults.width)),
@@ -450,6 +542,10 @@ function migrateResource(raw: unknown, index: number): Resource | null {
     minimized: data.minimized === true || data.state === 'minimized',
     maximized: data.maximized === true || wasFullscreen,
     isExternal: data.isExternal === true,
+    mindmap: type === 'card' && data.mindmap && typeof data.mindmap === 'object'
+      ? { collapsed: (data.mindmap as Record<string, unknown>).collapsed === true }
+      : undefined,
+    hidden: data.hidden === true,
   };
 }
 
@@ -494,6 +590,9 @@ function migrateResources(rawList: unknown): Resource[] {
 export function migrateCanvasState(raw: unknown): {
   workspaces: Workspace[];
   activeWorkspaceId: string;
+  boards: Record<string, Board[]>;
+  activeBoardId: string;
+  boardHistory: Array<{ workspaceId: string; boardId: string }>;
   pdfViews: Record<string, PdfViewState>;
   bookViews: Record<string, BookViewState>;
   activity: ActivityEntry[];
@@ -554,7 +653,58 @@ export function migrateCanvasState(raw: unknown): {
           workspaceId: typeof entry.workspaceId === 'string' ? entry.workspaceId : '',
         }))
     : [];
-  return { workspaces, activeWorkspaceId, pdfViews: migratePdfViews(data.pdfViews, normalizeViewPath), bookViews: migrateBookViews(data.bookViews, normalizeViewPath), activity };
+  const boards: Record<string, Board[]> = {};
+  for (const workspace of workspaces) {
+    const saved = isObject(data.boards) ? data.boards[workspace.id] : undefined;
+    const normalized = Array.isArray(saved)
+      ? saved.map((rawBoard, index) => normalizeBoard(rawBoard, workspace, index)).filter((board): board is Board => !!board)
+      : [];
+    boards[workspace.id] = normalized.length > 0
+      ? normalized
+      : [{ id: 'main', name: 'Main canvas', resources: workspace.resources, connectors: workspace.connectors, groups: workspace.groups, view: workspace.view }];
+  }
+  const savedActive = typeof data.activeBoardId === 'string' ? data.activeBoardId : 'main';
+  const activeBoardId = (boards[activeWorkspaceId] ?? []).some((board) => board.id === savedActive) ? savedActive : 'main';
+  // When saved boards exist, load the active board into the workspace's live
+  // canvas fields so all existing code keeps working unchanged.
+  const activeBoard = boards[activeWorkspaceId]?.find((board) => board.id === activeBoardId);
+  if (activeBoard) {
+    const workspaceIndex = workspaces.findIndex((workspace) => workspace.id === activeWorkspaceId);
+    if (workspaceIndex >= 0) {
+      workspaces[workspaceIndex] = {
+        ...workspaces[workspaceIndex],
+        resources: activeBoard.resources,
+        connectors: activeBoard.connectors,
+        groups: activeBoard.groups,
+        view: activeBoard.view,
+      };
+    }
+  }
+  const boardHistory = Array.isArray(data.boardHistory)
+    ? data.boardHistory
+        .filter((entry): entry is Record<string, unknown> => !!entry && typeof entry === 'object')
+        .filter((entry) => typeof entry.workspaceId === 'string' && typeof entry.boardId === 'string')
+        .slice(-30)
+        .map((entry) => ({ workspaceId: entry.workspaceId as string, boardId: entry.boardId as string }))
+    : [];
+  return { workspaces, activeWorkspaceId, boards, activeBoardId, boardHistory, pdfViews: migratePdfViews(data.pdfViews, normalizeViewPath), bookViews: migrateBookViews(data.bookViews, normalizeViewPath), activity };
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
+function normalizeBoard(raw: unknown, workspace: Workspace, index: number): Board | null {
+  if (!isObject(raw)) return null;
+  const resources = migrateResources(raw.resources);
+  return {
+    id: typeof raw.id === 'string' && raw.id ? raw.id : `board-${index}`,
+    name: typeof raw.name === 'string' && raw.name.trim() ? raw.name : `Canvas ${index + 1}`,
+    resources,
+    connectors: migrateConnectors(raw.connectors, new Set(resources.map((r) => r.id)), uid),
+    groups: migrateGroups(raw.groups, new Set(resources.map((r) => r.id)), uid),
+    view: migrateView(raw.view ?? workspace.view),
+  };
 }
 
 function topZ(resources: Resource[]): number {
@@ -673,6 +823,9 @@ export function renderableResourceIds(
 const saver = createSaver<{
   workspaces: Workspace[];
   activeWorkspaceId: string;
+  boards: Record<string, Board[]>;
+  activeBoardId: string;
+  boardHistory: Array<{ workspaceId: string; boardId: string }>;
   pdfViews: Record<string, PdfViewState>;
   bookViews: Record<string, BookViewState>;
   activity: ActivityEntry[];
@@ -771,7 +924,12 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
       const change = past[past.length - 1];
       const current = active().resources;
       const previous = applyResourcePatches(current, change, 'undo');
-      updateActive((w) => ({ ...w, resources: previous }));
+      const surviving = new Set(previous.map((resource) => resource.id));
+      updateActive((w) => ({
+        ...w,
+        resources: previous,
+        connectors: w.connectors.filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+      }));
       set({
         past: past.slice(0, -1),
         future: [...future, change],
@@ -784,7 +942,12 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
       const change = future[future.length - 1];
       const current = active().resources;
       const next = applyResourcePatches(current, change, 'redo');
-      updateActive((w) => ({ ...w, resources: next }));
+      const surviving = new Set(next.map((resource) => resource.id));
+      updateActive((w) => ({
+        ...w,
+        resources: next,
+        connectors: w.connectors.filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+      }));
       set({
         future: future.slice(0, -1),
         past: [...past, change],
@@ -818,43 +981,260 @@ function createViewsSlice({ set, get }: SliceContext): ViewsSlice {
 }
 
 function createWorkspacesSlice({ set, get, active, updateActive, commitResources, setViewInternal }: SliceContext): WorkspacesSlice {
+  const snapshotBoards = (state: CanvasStore): Record<string, Board[]> => {
+    const workspaceId = state.activeWorkspaceId;
+    const workspace = activeWorkspace(state);
+    const list = state.boards[workspaceId] ?? [];
+    return {
+      ...state.boards,
+      [workspaceId]: list.map((board) =>
+        board.id === state.activeBoardId
+          ? {
+              ...board,
+              resources: workspace.resources,
+              connectors: workspace.connectors,
+              groups: workspace.groups,
+              view: workspace.view,
+            }
+          : board,
+      ),
+    };
+  };
+
+  const applyBoard = (board: Board) =>
+    updateActive((workspace) => ({
+      ...workspace,
+      resources: board.resources,
+      connectors: board.connectors,
+      groups: board.groups,
+      view: board.view,
+    }));
+
   return {
     workspaces: [newWorkspace('Default Workspace', 'default')],
     activeWorkspaceId: 'default',
+    boards: {
+      default: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW } }],
+    },
+    activeBoardId: 'main',
+    boardHistory: [],
+
+    createBoard: (name) => {
+      const state = get();
+      const workspaceId = state.activeWorkspaceId;
+      const boards = snapshotBoards(state);
+      const id = uid();
+      const board: Board = {
+        id,
+        name: name.trim().slice(0, 80) || 'Untitled canvas',
+        resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW },
+      };
+      const list = [...(boards[workspaceId] ?? []), board];
+      const empty = newWorkspace(activeWorkspace(state).name, workspaceId);
+      set({
+        boards: { ...boards, [workspaceId]: list },
+        activeBoardId: id,
+        workspaces: state.workspaces.map((workspace) =>
+          workspace.id === workspaceId ? { ...empty } : workspace,
+        ),
+        past: [], future: [], selectedId: null, selectedConnectorId: null,
+      });
+      get().recordActivity('Created a canvas', []);
+      return id;
+    },
+    renameBoard: (id, name) => {
+      const trimmed = name.trim().slice(0, 80);
+      if (!trimmed) return;
+      const state = get();
+      const workspaceId = state.activeWorkspaceId;
+      set({
+        boards: {
+          ...state.boards,
+          [workspaceId]: (state.boards[workspaceId] ?? []).map((board) =>
+            board.id === id ? { ...board, name: trimmed } : board,
+          ),
+        },
+      });
+    },
+    switchBoard: (id, targetWorkspaceId) => {
+      const state = get();
+      const workspaceId = targetWorkspaceId ?? state.activeWorkspaceId;
+      if (workspaceId !== state.activeWorkspaceId) {
+        // Cross-workspace navigation reuses workspace switching, which loads
+        // that workspace's active board. Select the board afterwards.
+        get().switchWorkspace(workspaceId);
+        const current = get();
+        const list = current.boards[workspaceId] ?? [];
+        if (list.some((board) => board.id === id) && id !== current.activeBoardId) {
+          get().switchBoard(id);
+        }
+        return;
+      }
+      const boards = snapshotBoards(state);
+      const list = boards[workspaceId] ?? [];
+      const target = list.find((board) => board.id === id);
+      if (!target || id === state.activeBoardId) return;
+      applyBoard(target);
+      set({
+        boards,
+        activeBoardId: id,
+        boardHistory: [
+          ...state.boardHistory.slice(-29),
+          { workspaceId: state.activeWorkspaceId, boardId: state.activeBoardId },
+        ],
+        past: [], future: [], selectedId: null, selectedConnectorId: null,
+      });
+    },
+    goBackBoard: () => {
+      const state = get();
+      const previous = state.boardHistory[state.boardHistory.length - 1];
+      if (!previous) return;
+      set({ boardHistory: state.boardHistory.slice(0, -1) });
+      if (previous.workspaceId !== state.activeWorkspaceId) {
+        get().switchWorkspace(previous.workspaceId);
+      }
+      const current = get();
+      const list = current.boards[previous.workspaceId] ?? [];
+      if (list.some((board) => board.id === previous.boardId) && current.activeBoardId !== previous.boardId) {
+        get().switchBoard(previous.boardId);
+      }
+    },
+    moveBoard: (id, direction) => {
+      const state = get();
+      const workspaceId = state.activeWorkspaceId;
+      const boards = snapshotBoards(state);
+      const list = [...(boards[workspaceId] ?? [])];
+      const index = list.findIndex((board) => board.id === id);
+      const nextIndex = index + direction;
+      if (index < 0 || nextIndex < 0 || nextIndex >= list.length) return;
+      [list[index], list[nextIndex]] = [list[nextIndex], list[index]];
+      set({ boards: { ...boards, [workspaceId]: list } });
+    },
+    moveResourceToBoard: (resourceId, targetWorkspaceId, targetBoardId) => {
+      const state = get();
+      const sourceId = state.activeWorkspaceId;
+      if (state.activeBoardId === targetBoardId && sourceId === targetWorkspaceId) return;
+      const resource = activeWorkspace(state).resources.find((item) => item.id === resourceId);
+      if (!resource) return;
+      const boards = snapshotBoards(state);
+      const moved = {
+        ...resource,
+        x: resource.x - activeWorkspace(state).view.x,
+        y: resource.y - activeWorkspace(state).view.y,
+        maximized: false,
+      };
+      const targetList = boards[targetWorkspaceId] ?? [];
+      const nextTargets = targetList.map((board) =>
+        board.id === targetBoardId
+          ? { ...board, resources: [...board.resources, moved] }
+          : board,
+      );
+      const nextBoards = {
+        ...boards,
+        [targetWorkspaceId]: nextTargets,
+        [sourceId]: (boards[sourceId] ?? []).map((board) =>
+          board.id === state.activeBoardId
+            ? {
+                ...board,
+                resources: board.resources.filter((item) => item.id !== resourceId),
+                connectors: board.connectors.filter((c) => c.from !== resourceId && c.to !== resourceId),
+              }
+            : board,
+        ),
+      };
+      const workspaces = state.workspaces.map((workspace) =>
+        workspace.id === sourceId
+          ? { ...workspace, resources: workspace.resources.filter((item) => item.id !== resourceId) }
+          : workspace,
+      );
+      set({
+        workspaces,
+        boards: nextBoards,
+        past: [], future: [], selectedId: null, selectedConnectorId: null,
+      });
+      get().recordActivity('Moved an item to another canvas', [resourceId]);
+    },
+    deleteBoard: (id) => {
+      const state = get();
+      const workspaceId = state.activeWorkspaceId;
+      const boards = snapshotBoards(state);
+      const list = boards[workspaceId] ?? [];
+      if (list.length <= 1) return;
+      const remaining = list.filter((board) => board.id !== id);
+      // Remove links pointing at the deleted canvas so they cannot go stale.
+      const workspaces = get().workspaces.map((workspace) => ({
+        ...workspace,
+        resources: workspace.resources.filter(
+          (resource) => !(resource.type === 'board' && resource.boardId === id
+            && (resource.boardWorkspaceId ?? workspaceId) === workspaceId),
+        ),
+      }));
+      set({
+        workspaces,
+        boards: { ...boards, [workspaceId]: remaining },
+        activeBoardId: state.activeBoardId === id ? remaining[0].id : state.activeBoardId,
+        past: [], future: [], selectedId: null,
+      });
+      if (state.activeBoardId === id) applyBoard(remaining[0]);
+    },
 
     hydrate: async () => {
       if (get().hydrated) return;
       let migrated = migrateCanvasState(null);
+      let loadFailed = false;
       try {
         migrated = migrateCanvasState(await loadCanvasState());
-      } catch {
-        migrated = migrateCanvasState(null);
+      } catch (error) {
+        loadFailed = true;
+        toast.error('Canvas layout could not be read', 'Changes will not be saved until restart. A copy of the unreadable file was kept.');
+        console.warn('Canvas state load failed:', error);
       }
-      set({ ...migrated, hydrated: true, past: [], future: [], selectedId: null, selectedConnectorId: null });
+      set({ ...migrated, hydrated: true, loadFailed, past: [], future: [], selectedId: null, selectedConnectorId: null });
       setCurrentWorkspace(migrated.activeWorkspaceId);
     },
 
     switchWorkspace: (id) => {
-      if (id === get().activeWorkspaceId || !get().workspaces.some((w) => w.id === id && !w.archived)) return;
-      set({ activeWorkspaceId: id, selectedId: null, selectedConnectorId: null, past: [], future: [] });
+      const state = get();
+      if (id === state.activeWorkspaceId || !state.workspaces.some((w) => w.id === id && !w.archived)) return;
+      const boards = snapshotBoards(state);
+      const list = boards[id] ?? [];
+      const board = list.find((entry) => entry.id === state.activeBoardId) ?? list[0];
+      set({
+        boards,
+        workspaces: state.workspaces.map((workspace) =>
+          board && workspace.id === id
+            ? { ...workspace, resources: board.resources, connectors: board.connectors, groups: board.groups, view: board.view }
+            : workspace,
+        ),
+        activeWorkspaceId: id,
+        activeBoardId: board?.id ?? 'main',
+        selectedId: null, selectedConnectorId: null, past: [], future: [],
+      });
       setCurrentWorkspace(id);
     },
     createWorkspace: (name) => {
-      const workspace = newWorkspace(name.trim() || 'Untitled Workspace');
-      set((state) => ({
+      const state = get();
+      const boards = snapshotBoards(state);
+      const workspace = newWorkspace(name.trim().slice(0, 80) || 'Untitled Workspace');
+      set({
         workspaces: [...state.workspaces, workspace],
+        boards: {
+          ...boards,
+          [workspace.id]: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW } }],
+        },
         activeWorkspaceId: workspace.id,
+        activeBoardId: 'main',
         selectedId: null,
         selectedConnectorId: null,
         past: [],
         future: [],
-      }));
+      });
       setCurrentWorkspace(workspace.id);
     },
     renameWorkspace: (id, name) => {
       const trimmed = name.trim();
       if (!trimmed) return;
-      set((state) => ({ workspaces: state.workspaces.map((w) => (w.id === id ? { ...w, name: trimmed } : w)) }));
+      set((state) => ({ workspaces: state.workspaces.map((w) => (w.id === id ? { ...w, name: trimmed.slice(0, 80) } : w)) }));
     },
     updateWorkspace: (id, patch) => {
       set((state) => ({
@@ -901,11 +1281,14 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       const { workspaces, activeWorkspaceId } = get();
       if (workspaces.length <= 1) return;
       const remaining = workspaces.filter((w) => w.id !== id);
+      const boards = { ...get().boards };
+      delete boards[id];
       const nextActive = activeWorkspaceId === id
         ? (remaining.find((workspace) => !workspace.archived)?.id ?? remaining[0].id)
         : activeWorkspaceId;
       set({
         workspaces: remaining,
+        boards,
         activeWorkspaceId: nextActive,
         selectedId: activeWorkspaceId === id ? null : get().selectedId,
         selectedConnectorId: activeWorkspaceId === id ? null : get().selectedConnectorId,
@@ -934,8 +1317,9 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       });
     },
     resetZoom: () => get().zoomAt(1),
-    fitToContent: (ids) => {
+    fitToContent: (ids, rightInset = 0) => {
       const { viewport } = get();
+      const usableWidth = Math.max(200, viewport.width - rightInset);
       const candidates = active().resources.filter((r) => !r.minimized && (!ids || ids.includes(r.id)));
       if (candidates.length === 0) {
         if (!ids) setViewInternal({ ...DEFAULT_VIEW });
@@ -949,12 +1333,12 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       const width = Math.max(1, maxX - minX);
       const height = Math.max(1, maxY - minY);
       const zoom = clamp(
-        Math.min((viewport.width - padding * 2) / width, (viewport.height - padding * 2) / height, 1),
+        Math.min((usableWidth - padding * 2) / width, (viewport.height - padding * 2) / height, 1),
         ZOOM_MIN,
         ZOOM_MAX,
       );
       setViewInternal({
-        x: viewport.width / 2 - (minX + width / 2) * zoom,
+        x: usableWidth / 2 - (minX + width / 2) * zoom,
         y: viewport.height / 2 - (minY + height / 2) * zoom,
         zoom,
       });
@@ -1062,9 +1446,11 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         title: input.title,
         filePath: input.filePath,
         content: input.content,
+        note: input.note,
         articleUrl: input.articleUrl,
         articleHighlights: input.articleHighlights,
         tracks: input.tracks,
+        boardId: input.boardId,
         ...position,
         ...size,
         z: topZ(resources) + 1,
@@ -1123,6 +1509,311 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       get().recordActivity('Added a card', [id]);
       return id;
     },
+    groupByProperty: (propertyName, options) => {
+      const state = get();
+      const workspace = active();
+      const cards = workspace.resources.filter((resource) => resource.type === 'card' && !resource.minimized);
+      const buckets = new Map<string, string[]>();
+      for (const option of options) buckets.set(option.value, []);
+      buckets.set('', []);
+      for (const card of cards) {
+        const value = card.cardProps?.find((property) => property.name === propertyName)?.value ?? '';
+        const key = buckets.has(value) ? value : '';
+        buckets.get(key)!.push(card.id);
+      }
+      const groups: Group[] = [...options, { value: '', color: '#6B7280' }].map((option) => ({
+        id: uid(),
+        title: option.value || `No ${propertyName}`,
+        color: option.color,
+        members: buckets.get(option.value) ?? [],
+        collapsed: false,
+        sourceProperty: propertyName,
+        sourceValue: option.value,
+      })).filter((group) => group.members.length > 0);
+      updateActive((current) => ({
+        ...current,
+        groups: [...current.groups.filter((group) => !group.sourceProperty), ...groups],
+      }));
+      const positions: Record<string, { x: number; y: number }> = {};
+      const origin = active().view;
+      groups.forEach((group, column) => {
+        group.members.forEach((id, row) => {
+          positions[id] = {
+            x: Math.round(origin.x + 80 + column * 380),
+            y: Math.round(origin.y + 80 + row * 240),
+          };
+        });
+      });
+      if (Object.keys(positions).length > 0) get().placeResources(positions, { reconcile: false });
+    },
+    groupCardsByField: (field, options) => {
+      const state = get();
+      const cards = active().resources.filter((resource) => resource.type === 'card' && !resource.minimized);
+      const buckets = new Map<string, string[]>();
+      for (const option of options) buckets.set(option.value, []);
+      buckets.set('', []);
+      for (const card of cards) {
+        const value = field === 'tag'
+          ? card.tags?.[0] ?? ''
+          : card.source?.title ?? (card.filePath ? card.filePath.split(/[\\/]/).pop() ?? '' : '');
+        const key = buckets.has(value) ? value : '';
+        buckets.get(key)!.push(card.id);
+      }
+      const groups: Group[] = [...options, { value: '', color: '#6B7280' }].map((option) => ({
+        id: uid(),
+        title: option.value || (field === 'tag' ? 'Untagged' : 'No source'),
+        color: option.color,
+        members: buckets.get(option.value) ?? [],
+        collapsed: false,
+        sourceProperty: `__${field}`,
+        sourceValue: option.value,
+      })).filter((group) => group.members.length > 0);
+      updateActive((current) => ({
+        ...current,
+        groups: [...current.groups.filter((group) => !group.sourceProperty), ...groups],
+      }));
+      const positions: Record<string, { x: number; y: number }> = {};
+      const view = active().view;
+      groups.forEach((group, column) => group.members.forEach((id, row) => {
+        positions[id] = { x: Math.round(view.x + 80 + column * 380), y: Math.round(view.y + 80 + row * 240) };
+      }));
+      if (Object.keys(positions).length > 0) get().placeResources(positions, { reconcile: false });
+    },
+    clearPropertyGroups: () => {
+      updateActive((workspace) => ({
+        ...workspace,
+        groups: workspace.groups.filter((group) => !group.sourceProperty),
+      }));
+    },
+    setCardProperty: (id, propertyId, value, record = true) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, {
+        cardProps: (resource.cardProps ?? []).map((property) =>
+          property.id === propertyId
+            ? { ...property, value: normalizePropertyValue(property, value) }
+            : property,
+        ),
+      }, record);
+    },
+    applyCardEdits: (id, edits) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      const patch: Partial<Resource> = {};
+      if (edits.title !== undefined) patch.title = edits.title.trim().slice(0, 120) || 'Untitled card';
+      if (edits.content !== undefined) patch.content = edits.content;
+      if (edits.note !== undefined) patch.note = edits.note;
+      if (edits.color !== undefined) patch.color = /^#[0-9a-fA-F]{6}$/.test(edits.color) ? edits.color : undefined;
+      if (edits.source !== undefined) {
+        patch.source = edits.source
+          ? {
+              filePath: edits.source.filePath.trim(),
+              title: edits.source.title.trim() || 'PDF',
+              page: Math.max(1, Math.round(edits.source.page)),
+              cfi: edits.source.cfi,
+              isExternal: edits.source.isExternal,
+            }
+          : undefined;
+      }
+      if (edits.cardProps) {
+        patch.cardProps = sanitizeCardProperties(edits.cardProps.map((property, index) => ({
+          ...property,
+          name: property.name.trim() || `Property ${index + 1}`,
+        })));
+      }
+      if (edits.tags) patch.tags = [...new Set(edits.tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, 30);
+      if (edits.starred !== undefined) patch.starred = edits.starred;
+      if (Object.keys(patch).length > 0) get().updateResource(id, patch, true);
+    },
+    addCardProperty: (id, name, type) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, {
+        cardProps: [
+          ...(resource.cardProps ?? []),
+          {
+            id: uid(),
+            name: name.trim().slice(0, 60) || 'Property',
+            type,
+            options: type === 'select' ? ['To do', 'Done'] : [],
+            colors: {},
+            value: '',
+          },
+        ],
+      }, true);
+    },
+    addSharedCardProperty: (ids, name, type, options) => {
+      const clean = name.trim().slice(0, 60);
+      if (!clean || ids.length === 0) return;
+      const wanted = new Set(ids);
+      const colors: Record<string, string> = {};
+      options.forEach((option, index) => { colors[option] = SELECT_COLORS[index % SELECT_COLORS.length]; });
+      let changed = false;
+      const next = active().resources.map((resource) => {
+        if (!wanted.has(resource.id) || resource.type !== 'card') return resource;
+        if (resource.cardProps?.some((property) => property.name === clean)) return resource;
+        changed = true;
+        return {
+          ...resource,
+          cardProps: [...(resource.cardProps ?? []), { id: uid(), name: clean, type, options, colors, value: '' }],
+        };
+      });
+      if (changed) commitResources(next);
+    },
+    updateCardProperty: (id, propertyId, patch) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, {
+        cardProps: (resource.cardProps ?? []).map((property) => {
+          if (property.id !== propertyId) return property;
+          const next = { ...property, ...patch };
+          return { ...next, value: normalizePropertyValue(next, next.value) };
+        }),
+      }, false);
+    },
+    removeCardProperty: (id, propertyId) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, {
+        cardProps: (resource.cardProps ?? []).filter((property) => property.id !== propertyId),
+      }, true);
+    },
+    toggleCardStar: (id) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, { starred: !resource.starred }, true);
+    },
+    setCardTags: (id, tags) => {
+      const resource = active().resources.find((item) => item.id === id);
+      if (!resource || resource.type !== 'card') return;
+      get().updateResource(id, { tags: [...new Set(tags.map((tag) => tag.trim()).filter(Boolean))].slice(0, 30) }, true);
+    },
+    addMindmapNode: (parentId, center, title, color) => {
+      const workspace = active();
+      const parent = workspace.resources.find((r) => r.id === parentId);
+      if (!parent || parent.type !== 'card') return null;
+      const size = { width: parent.width, height: parent.height };
+      const id = uid();
+      const card: Resource = {
+        id,
+        type: 'card',
+        title,
+        content: '',
+        color: color ?? parent.color ?? CARD_COLORS[0],
+        mindmap: {},
+        x: Math.round(center.x - size.width / 2),
+        y: Math.round(center.y - size.height / 2),
+        ...size,
+        z: topZ(workspace.resources) + 1,
+        minimized: false,
+        maximized: false,
+      };
+      const { fromSide, toSide } = mapAutoSides(parent, card);
+      const connector: Connector = {
+        id: uid(), from: parentId, to: id, fromSide, toSide, arrow: true,
+      };
+      const before = workspace.resources;
+      const after = [...before, card];
+      const change = resourcePatches(before, after);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) =>
+          w.id === state.activeWorkspaceId ? { ...w, resources: after, connectors: [...w.connectors, connector] } : w,
+        ),
+        past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+        future: [],
+        selectedId: id,
+        selectedConnectorId: null,
+      }));
+      get().recordActivity('Added a mind-map idea', [id]);
+      return id;
+    },
+    applyOutlineChange: (change) => {
+      const workspace = active();
+      let resources = [...workspace.resources];
+      let connectors = [...workspace.connectors];
+      const byId = new Map(resources.map((resource, index) => [resource.id, index]));
+      const deleted = new Set(change.deletes);
+
+      // Create new nodes first so reparenting can target them. Track sibling
+      // counts ourselves: the new connectors are not added until later, so
+      // counting connectors here would stack every new child in one spot.
+      const createdIds = new Set<string>();
+      const siblingCounts = new Map<string, number>();
+      const countSiblings = (parentId: string): number => {
+        if (!siblingCounts.has(parentId)) {
+          siblingCounts.set(parentId, connectors.filter((c) => c.from === parentId).length);
+        }
+        return siblingCounts.get(parentId)!;
+      };
+      for (const item of change.creates) {
+        if (resources.some((r) => r.id === item.id)) continue;
+        const parent = item.parentId ? resources[byId.get(item.parentId) ?? -1] : undefined;
+        const siblings = item.parentId ? countSiblings(item.parentId) : 0;
+        if (item.parentId) siblingCounts.set(item.parentId, siblings + 1);
+        const width = parent?.width ?? 220;
+        const height = parent?.height ?? 72;
+        resources.push({
+          id: item.id,
+          type: 'card',
+          title: item.title,
+          content: '',
+          color: parent?.color ?? CARD_COLORS[0],
+          mindmap: {},
+          x: parent ? Math.round(parent.x + parent.width + 140) : 120,
+          y: parent ? Math.round(parent.y + siblings * (height + 40)) : 120,
+          width,
+          height,
+          z: topZ(resources) + 1,
+          minimized: false,
+          maximized: false,
+        });
+        byId.set(item.id, resources.length - 1);
+        createdIds.add(item.id);
+      }
+
+      for (const item of change.renames) {
+        const index = byId.get(item.id);
+        if (index === undefined) continue;
+        resources[index] = { ...resources[index], title: item.title };
+      }
+
+      for (const item of change.reparents) {
+        const child = resources[byId.get(item.id) ?? -1];
+        if (!child) continue;
+        const existing = connectors.find((connector) => connector.to === item.id);
+        if (existing) {
+          connectors = connectors.map((connector) =>
+            connector.id === existing.id
+              ? { ...connector, from: item.parentId ?? connector.from, fromSide: item.fromSide, toSide: item.toSide }
+              : connector,
+          );
+        } else if (item.parentId) {
+          connectors.push({
+            id: uid(), from: item.parentId, to: item.id,
+            fromSide: item.fromSide, toSide: item.toSide, arrow: true,
+          });
+        }
+      }
+
+      if (deleted.size > 0) {
+        for (const id of deleted) byId.delete(id);
+        const removed = resources.filter((resource) => deleted.has(resource.id));
+        resources = resources.filter((resource) => !deleted.has(resource.id));
+        connectors = connectors.filter((connector) => !deleted.has(connector.from) && !deleted.has(connector.to));
+        get().recordActivity('Deleted mind-map ideas', removed.map((resource) => resource.id));
+      }
+
+      const before = workspace.resources;
+      const patch = resourcePatches(before, resources);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) =>
+          w.id === state.activeWorkspaceId ? { ...w, resources, connectors } : w,
+        ),
+        past: patch.length > 0 ? [...state.past.slice(-(HISTORY_LIMIT - 1)), patch] : state.past,
+        future: patch.length > 0 ? [] : state.future,
+      }));
+      get().recordActivity('Edited a mind-map outline', [...createdIds]);
+    },
     addConnector: (input) => {
       const workspace = active();
       if (input.from === input.to) return null;
@@ -1158,8 +1849,27 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       get().recordActivity(`Moved ${Object.keys(positions).length} item${Object.keys(positions).length === 1 ? '' : 's'}`, Object.keys(positions));
       if (options?.reconcile) {
         const boxes = new Map(next.filter((r) => !r.minimized).map((r) => [r.id, { x: r.x, y: r.y, width: r.width, height: r.height }]));
-        const groups = reconcileMembership(active().groups, boxes, new Set(Object.keys(positions)));
-        if (groups !== active().groups) updateActive((w) => ({ ...w, groups }));
+        const beforeGroups = active().groups;
+        const groups = reconcileMembership(beforeGroups, boxes, new Set(Object.keys(positions)));
+        if (groups !== beforeGroups) {
+          updateActive((w) => ({ ...w, groups }));
+          // Dropping a card into a generated group updates its property value.
+          for (const group of groups) {
+            if (!group.sourceProperty) continue;
+            const previous = beforeGroups.find((item) => item.id === group.id);
+            for (const id of group.members) {
+              if (previous?.members.includes(id)) continue;
+              if (group.sourceProperty === '__tag') {
+                const tags = group.sourceValue ? [group.sourceValue] : [];
+                get().updateResource(id, { tags }, false);
+              } else if (!group.sourceProperty.startsWith('__')) {
+                const target = active().resources.find((item) => item.id === id)?.cardProps
+                  ?.find((property) => property.name === group.sourceProperty);
+                if (target) get().setCardProperty(id, target.id, group.sourceValue ?? '', false);
+              }
+            }
+          }
+        }
       }
     },
     closeResources: (ids) => {
@@ -1464,6 +2174,7 @@ export const useCanvas = create<CanvasStore>((set, get) => {
 
   return {
     hydrated: false,
+  loadFailed: false,
     ...createUiSlice(ctx),
     ...createSelectionSlice(ctx),
     ...createHistorySlice(ctx),
@@ -1477,14 +2188,20 @@ useCanvas.subscribe((state, previous) => {
   if (
     state.workspaces === previous.workspaces &&
     state.activeWorkspaceId === previous.activeWorkspaceId &&
+    state.boards === previous.boards &&
+    state.activeBoardId === previous.activeBoardId &&
+    state.boardHistory === previous.boardHistory &&
     state.pdfViews === previous.pdfViews &&
     state.bookViews === previous.bookViews &&
     state.activity === previous.activity
   )
     return;
-  saver.schedule({
+  if (!state.loadFailed) saver.schedule({
     workspaces: state.workspaces,
     activeWorkspaceId: state.activeWorkspaceId,
+    boards: state.boards,
+    activeBoardId: state.activeBoardId,
+    boardHistory: state.boardHistory,
     pdfViews: state.pdfViews,
     bookViews: state.bookViews,
     activity: state.activity,
@@ -1511,5 +2228,19 @@ useCanvas.subscribe((state, previous) => {
 
 /** Windows tucked away because their group is collapsed. */
 export function hiddenResourceIds(workspace: Workspace): Set<string> {
-  return hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
+  const hidden = hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
+  // Mind-map collapse is derived from the current tree: a child added to a
+  // collapsed branch is hidden too, and expanding always un-hides everything.
+  const edges = workspace.connectors.map((connector) => ({
+    from: connector.from,
+    to: connector.to,
+    fromSide: connector.fromSide,
+    toSide: connector.toSide,
+  }));
+  for (const resource of workspace.resources) {
+    if (resource.mindmap?.collapsed) {
+      for (const id of mapDescendants(edges, resource.id)) hidden.add(id);
+    }
+  }
+  return hidden;
 }

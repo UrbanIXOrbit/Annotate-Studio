@@ -1,6 +1,7 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
+import BoardLinkWindow from './BoardLinkWindow';
 import {
   BookOpen,
   Copy,
@@ -19,7 +20,7 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
-import { ArrowUpRight } from 'lucide-react';
+import { ArrowUpRight, Download, Maximize, Network, Palette, Plus, Trash2 } from 'lucide-react';
 import {
   activeWorkspace,
   hiddenResourceIds,
@@ -27,6 +28,15 @@ import {
   useCanvas,
   type Resource,
 } from '@/store/canvas';
+import { isFocusTarget, useFocus } from '@/store/focus';
+import { useSettings } from '@/store/settings';
+import { screenToWorld } from '@/store/canvas';
+import { useMindmapDrop } from '@/store/mindmap-drop';
+import { findMindmapDropTarget, reparentMindmap } from '@/lib/mindmap-actions';
+import { toast } from '@/store/toast';
+import { useOutlinePanel } from '@/store/outline-panel';
+import { addChild, addSibling, convertToCard, convertToNode, colorizeBranches, deleteBranch, deleteNode, layoutMindmap, navigateMindmap, toggleBranch } from '@/lib/mindmap-actions';
+import { exportMindmap } from '@/lib/mindmap-export';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { promptDialog } from '@/store/dialogs';
 import { renameFile } from '@/lib/workspace-actions';
@@ -37,7 +47,6 @@ import { dragWindows, linkedComponent } from '@/lib/drag-windows';
 import { LAYOUT, snapResize } from '@/lib/layout';
 import { useAlignmentGuides } from '@/store/guides';
 import { openCardSource } from '@/lib/card-actions';
-import { toast } from '@/store/toast';
 import PdfWindow from './PdfWindow';
 import BookWindow from './BookWindow';
 import NoteWindow from './NoteWindow';
@@ -62,6 +71,7 @@ const TYPE_ICONS = {
   video: <Film size={14} />,
   article: <Newspaper size={14} />,
   recorder: <Mic size={14} />,
+  board: <Network size={14} />,
 };
 
 function currentZoom(): number {
@@ -81,6 +91,7 @@ const WindowBody = memo(function WindowBody({
   title: string;
   selected: boolean;
 }) {
+  if (type === 'board') return <BoardLinkWindow id={id} />;
   if (type === 'card') return <CardWindow id={id} />;
   if (type === 'audiobook') return <AudiobookWindow resourceId={id} />;
   if (type === 'video') return <VideoWindow resourceId={id} />;
@@ -112,17 +123,21 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
   const maximizedView = useCanvas((state) => (resource.maximized ? activeWorkspace(state).view : null));
   const maximizedViewport = useCanvas((state) => (resource.maximized ? state.viewport : null));
   const frameRef = useRef<HTMLDivElement>(null);
+  const dropPointRef = useRef<string | null>(null);
   const dragCleanup = useRef<null | (() => void)>(null);
   const resizeCleanup = useRef<null | (() => void)>(null);
   const [interaction, setInteraction] = useState<'dragging' | 'resizing' | null>(null);
+  const focused = useFocus((state) => state.focusedId === resource.id);
+  const isDropTarget = useMindmapDrop((state) => state.targetId === resource.id);
 
   // A gesture can be interrupted by the window closing or the view switching.
   useEffect(
     () => () => {
       dragCleanup.current?.();
       resizeCleanup.current?.();
+      if (useFocus.getState().focusedId === resource.id) useFocus.getState().exit();
     },
-    [],
+    [resource.id],
   );
 
   const activate = useCallback(
@@ -222,8 +237,57 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       pointerId: event.pointerId,
       reconcile: true,
       onMoveStart: () => setInteraction('dragging'),
-      onFinish: () => setInteraction(null),
+      onFinish: (moved) => {
+        setInteraction(null);
+        if (resource.mindmap) {
+          const target = useMindmapDrop.getState().targetId;
+          useMindmapDrop.getState().setTarget(null);
+          if (target && reparentMindmap(resource.id, target)) {
+            toast.success('Moved into branch');
+            return;
+          }
+        }
+        if (!moved) return;
+        // Dropping a window onto a board-link embeds it in that canvas.
+        const board = dropPointRef.current;
+        dropPointRef.current = null;
+        if (!board) return;
+        const state = useCanvas.getState();
+        const link = activeWorkspace(state).resources.find((item) => item.id === board && item.type === 'board');
+        if (!link?.boardId) return;
+        state.moveResourceToBoard(
+          resource.id,
+          link.boardWorkspaceId ?? state.activeWorkspaceId,
+          link.boardId,
+        );
+        toast.success('Moved to another canvas');
+      },
     });
+
+    // Track drop targets while dragging: mind-map branches and board links.
+    const onMove = (e: PointerEvent) => {
+      if (resource.mindmap) {
+        const surface = frame.closest<HTMLElement>('[data-canvas-surface]');
+        const rect = surface?.getBoundingClientRect();
+        if (rect) {
+          const view = activeWorkspace(useCanvas.getState()).view;
+          const point = screenToWorld(view, { x: e.clientX - rect.left, y: e.clientY - rect.top });
+          useMindmapDrop.getState().setTarget(findMindmapDropTarget(point, resource.id));
+        }
+      }
+      const under = document.elementFromPoint(e.clientX, e.clientY);
+      const boardWindow = under?.closest<HTMLElement>('[data-window-type="board"]');
+      dropPointRef.current = boardWindow?.dataset.windowId ?? null;
+    };
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      dropPointRef.current = null;
+    };
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
   };
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>, edge: Handle) => {
@@ -377,6 +441,32 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       const source = resource.source;
       items.push({ label: source.cfi ? 'Go to source' : `Go to page ${source.page}`, icon: <ArrowUpRight size={13} />, onSelect: () => openCardSource(source) });
     }
+    if (isCard && !resource.mindmap) {
+      items.push({ label: 'Turn into mind-map node', icon: <Network size={13} />, onSelect: () => convertToNode(resource.id) });
+    }
+    if (isCard && resource.mindmap) {
+      items.push(
+        { label: 'Edit as outline', icon: <Network size={13} />, onSelect: () => useOutlinePanel.getState().openOutline(resource.id) },
+        { label: 'Colour branches', icon: <Palette size={13} />, onSelect: () => colorizeBranches() },
+        { label: 'Export as Markdown', icon: <Download size={13} />, onSelect: () => { void exportMindmap('md'); } },
+        { label: 'Export as OPML', icon: <Download size={13} />, onSelect: () => { void exportMindmap('opml'); } },
+        { label: 'Export as SVG image', icon: <Download size={13} />, onSelect: () => { void exportMindmap('svg'); } },
+        { label: 'Convert back to note card', icon: <FileText size={13} />, onSelect: () => convertToCard(resource.id) },
+        { label: 'Delete whole branch', icon: <Trash2 size={13} />, danger: true, onSelect: () => deleteBranch(resource.id) },
+      );
+    }
+    if (isCard && resource.mindmap) {
+      items.push(
+        { label: 'Add child (Tab)', icon: <Plus size={13} />, onSelect: () => addChild(resource.id) },
+        { label: 'Add sibling (Enter)', icon: <Plus size={13} />, onSelect: () => addSibling(resource.id) },
+        { label: 'Auto layout (L)', icon: <Network size={13} />, onSelect: () => layoutMindmap(useSettings.getState().mindmapDirection) },
+        {
+          label: resource.mindmap.collapsed ? 'Expand branch (C)' : 'Collapse branch (C)',
+          icon: <Minus size={13} />,
+          onSelect: () => toggleBranch(resource.id),
+        },
+      );
+    }
     if (!isCard) {
       items.push(
         {
@@ -415,6 +505,76 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
           zIndex: resource.z,
         };
 
+  const onWindowKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (interaction || resource.minimized || resource.maximized) return;
+
+    // Mind-map node shortcuts work while the node or its label is focused.
+    if (resource.type === 'card' && resource.mindmap) {
+      const target = event.target as HTMLElement;
+      const inLabel = !!target.closest?.('.mindmap-label');
+      if (event.key === 'Tab' && !event.shiftKey) {
+        event.preventDefault();
+        addChild(resource.id);
+        return;
+      }
+      if (event.key === 'Enter' && inLabel) {
+        event.preventDefault();
+        addSibling(resource.id);
+        return;
+      }
+      if (event.key === 'F2') {
+        event.preventDefault();
+        (target.querySelector?.('.mindmap-label') as HTMLInputElement | null)?.focus();
+        return;
+      }
+      if (!event.ctrlKey && !event.metaKey) {
+        const arrow = event.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
+        if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
+          && !inLabel
+          && navigateMindmap(resource.id, arrow)) {
+          event.preventDefault();
+          return;
+        }
+      }
+      const key = event.key.toLowerCase();
+      if (key === 'l') { event.preventDefault(); layoutMindmap(useSettings.getState().mindmapDirection); return; }
+      if (key === 'c') { event.preventDefault(); toggleBranch(resource.id); return; }
+      if (event.key === 'Delete' || event.key === 'Backspace') {
+        event.preventDefault();
+        deleteNode(resource.id);
+        return;
+      }
+    }
+
+    // Never steal keys from other controls or document content inside the window.
+    if (event.target !== event.currentTarget) return;
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      useCanvas.getState().focusResource(resource.id);
+      return;
+    }
+    const step = event.shiftKey ? 40 : 10;
+    const delta: Record<string, [number, number]> = {
+      ArrowLeft: [-step, 0],
+      ArrowRight: [step, 0],
+      ArrowUp: [0, -step],
+      ArrowDown: [0, step],
+    };
+    const move = delta[event.key];
+    if (!move) return;
+    event.preventDefault();
+    const state = useCanvas.getState();
+    state.select(resource.id);
+    if (event.ctrlKey || event.metaKey) {
+      state.setResourceRect(resource.id, {
+        width: resource.width + move[0],
+        height: resource.height + move[1],
+      });
+    } else {
+      state.setResourceRect(resource.id, { x: resource.x + move[0], y: resource.y + move[1] });
+    }
+  };
+
   return (
     <div
       ref={frameRef}
@@ -424,6 +584,9 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         selected && 'cw-selected',
         inSelection && 'cw-multi',
         resource.maximized && 'cw-maximized',
+        focused && 'cw-focused',
+        resource.mindmap && 'cw-mindmap',
+        isDropTarget && 'cw-mindmap-drop',
         resource.minimized && 'cw-minimized',
         interaction && `cw-${interaction}`,
       )}
@@ -433,8 +596,25 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       data-window-id={resource.id}
       data-window-type={resource.type}
       data-active={selected ? 'true' : undefined}
+      role="group"
+      aria-label={`${resource.title} window`}
+      tabIndex={resource.minimized ? -1 : 0}
+      onFocus={() => useCanvas.getState().select(resource.id)}
+      onKeyDown={onWindowKeyDown}
       onPointerDownCapture={activate}
     >
+      {focused && (
+        <button
+          type="button"
+          className="cw-focus-exit"
+          onClick={() => useFocus.getState().exit()}
+          title="Exit focus (F or Esc)"
+          aria-label="Exit focus mode"
+        >
+          <Minimize2 size={13} /> Exit focus
+          <kbd>Esc</kbd>
+        </button>
+      )}
       <header
         className="cw-titlebar"
         onPointerDown={startDrag}
@@ -461,6 +641,20 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         <div className="cw-actions" data-no-drag>
           {resource.filePath && resource.type !== 'image' && resource.type !== 'audiobook' && resource.type !== 'video' && (
             <AiActionsButton path={resource.filePath} title={resource.title} resourceId={resource.id} />
+          )}
+          {isFocusTarget(resource.type) && (
+            <button
+              type="button"
+              className="icon-btn icon-btn-sm"
+              onClick={() => {
+                if (!focused && resource.maximized) useCanvas.getState().toggleMaximize(resource.id);
+                useFocus.getState().toggle(resource.id);
+              }}
+              title={focused ? 'Exit focus (F or Esc)' : 'Focus mode (F)'}
+              aria-label={focused ? 'Exit focus mode' : 'Enter focus mode'}
+            >
+              {focused ? <Minimize2 size={13} /> : <Maximize size={13} />}
+            </button>
           )}
           {resource.type !== 'card' && (
             <>

@@ -9,6 +9,7 @@ import { playChime } from '@/lib/sound';
 import { cn, formatDuration } from '@/lib/utils';
 import Dialog from '@/components/ui/Dialog';
 import { openContextMenu } from '@/components/ui/ContextMenu';
+import { appConfirm } from '@/lib/ui-dialogs';
 
 const PHASES: { id: PomodoroPhase; label: string; icon: React.ReactNode }[] = [
   { id: 'focus', label: 'Focus', icon: <Brain size={15} /> },
@@ -63,7 +64,7 @@ function TimerSettingsBody() {
         <NumberField label="Custom (min)" value={Math.round(settings.customMinutes)} min={1} max={240} step={1} onChange={(v) => updatePomodoro({ customMinutes: v })} />
         <NumberField label="Long break every" value={settings.longBreakEvery} min={2} max={12} onChange={(v) => updatePomodoro({ longBreakEvery: v })} />
       </div>
-      <p className="muted">Fractions of a minute are allowed — for example 0.5 is 30 seconds. Custom is the default length of the one-off timer; changing it there does not affect this setting.</p>
+      <p className="muted">Custom is the default length of the one-off timer. Changing it on the timer does not affect this setting.</p>
       <label className="checkbox-row">
         <input type="checkbox" checked={settings.autoStartBreaks} onChange={(event) => updatePomodoro({ autoStartBreaks: event.target.checked })} />
         Start breaks automatically
@@ -183,10 +184,10 @@ export default function PomodoroTab() {
                 key={entry.id}
                 type="button"
                 className={cn(phase === entry.id && 'active')}
-                onClick={() => {
+                onClick={async () => {
                   if (status === 'running' && phase === entry.id) return;
                   if ((status === 'running' || status === 'paused') && phase !== entry.id) {
-                    const ok = window.confirm('Switching phase discards the current session. Continue?');
+                    const ok = await appConfirm('Switching phase discards the current session. Continue?');
                     if (!ok) return;
                   }
                   usePomodoro.setState({ phase: entry.id, status: 'idle', endsAt: null, remaining: phaseSeconds(entry.id, settings, customSeconds) });

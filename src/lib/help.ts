@@ -1,4 +1,4 @@
-export type HelpTopic = 'start' | 'files' | 'workspaces' | 'annotations' | 'backup' | 'privacy' | 'keys';
+export type HelpTopic = 'start' | 'files' | 'workspaces' | 'annotations' | 'cards' | 'mindmap' | 'concepts' | 'backup' | 'privacy' | 'keys';
 
 /** Open the in-app help at a specific topic from anywhere in the UI. */
 export function openHelp(topic: HelpTopic = 'start'): void {

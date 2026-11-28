@@ -1,3 +1,4 @@
+import { toast } from '@/store/toast';
 import { create } from 'zustand';
 import {
   loadBooksState,
@@ -187,6 +188,7 @@ function pushUndoEntry(stack: BooksUndoEntry[], state: BooksState, label: string
 
 interface BooksState {
   hydrated: boolean;
+  loadFailed: boolean;
   projects: BookProject[];
   folders: Record<string, BookFolder>;
   files: Record<string, BookFile>;
@@ -478,6 +480,7 @@ function migrateBooksState(raw: unknown): BooksState {
   
   return {
     hydrated: false,
+  loadFailed: false,
     projects,
     folders,
     files,
@@ -510,6 +513,7 @@ const saver = createSaver<ReturnType<typeof snapshotBooksState>>(
 export const useBooks = create<BooksStore>((set, get) => ({
   // Initial state
   hydrated: false,
+  loadFailed: false,
   projects: [],
   folders: {},
   files: {},
@@ -525,12 +529,15 @@ export const useBooks = create<BooksStore>((set, get) => ({
   hydrate: async () => {
     if (get().hydrated) return;
     let state = migrateBooksState(null);
+    let loadFailed = false;
     try {
       state = migrateBooksState(await loadBooksState());
-    } catch {
-      state = migrateBooksState(null);
+    } catch (error) {
+      loadFailed = true;
+      toast.error('Books library could not be read', 'Changes will not be saved until restart. A copy of the unreadable file was kept.');
+      console.warn('Books state load failed:', error);
     }
-    set({ ...state, hydrated: true });
+    set({ ...state, hydrated: true, loadFailed });
   },
   
   // Project actions
@@ -1380,5 +1387,5 @@ useBooks.subscribe((state, previous) => {
   if (!state.hydrated || !previous.hydrated) return;
   const current = snapshotBooksState(state);
   const before = snapshotBooksState(previous);
-  if (current !== before) saver.schedule(current);
+  if (!state.loadFailed && current !== before) saver.schedule(current);
 });

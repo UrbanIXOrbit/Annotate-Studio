@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use uuid::Uuid;
 
-use crate::storage::{read_json_or_default, write_json};
+use crate::storage::{read_json, write_json};
 
 const MIN_EASE: f64 = 1.3;
 const MAX_EASE: f64 = 5.0;
@@ -184,6 +184,8 @@ pub struct RepetitionStats {
 pub struct SpacedRepetitionEngine {
     cards: Vec<Flashcard>,
     persist_path: Option<PathBuf>,
+    /// The saved deck could not be read; writes are suspended to protect it.
+    load_failed: bool,
 }
 
 impl SpacedRepetitionEngine {
@@ -195,24 +197,50 @@ impl SpacedRepetitionEngine {
         Self {
             cards,
             persist_path: None,
+            load_failed: false,
         }
     }
 
     pub fn load(path: PathBuf) -> Self {
-        let cards: Vec<Flashcard> = read_json_or_default(&path);
+        let existed = path.exists();
+        // Read once: read_json quarantines corrupt files, so a second read
+        // would create two backup copies and misreport the failure.
+        let loaded = read_json::<Vec<Flashcard>>(&path);
+        let load_failed = existed && loaded.is_none();
         Self {
-            cards,
+            cards: loaded.unwrap_or_default(),
             persist_path: Some(path),
+            load_failed,
         }
     }
 
-    pub fn reload(&mut self) {
+    pub fn reload(&mut self) -> Result<(), String> {
         if let Some(path) = &self.persist_path {
-            self.cards = read_json_or_default(path);
+            match read_json::<Vec<Flashcard>>(path) {
+                Some(cards) => {
+                    self.cards = cards;
+                    self.load_failed = false;
+                }
+                None if !path.exists() => {
+                    self.cards.clear();
+                    self.load_failed = false;
+                }
+                None => {
+                    self.load_failed = true;
+                    return Err(format!(
+                        "Could not read flashcards at {}; keeping the current deck in memory",
+                        path.display()
+                    ));
+                }
+            }
         }
+        Ok(())
     }
 
     fn persist(&self) -> Result<(), String> {
+        if self.load_failed {
+            return Err("Flashcards could not be read; saving is disabled to protect the existing file".into());
+        }
         match &self.persist_path {
             Some(path) => write_json(path, &self.cards),
             None => Ok(()),
@@ -383,6 +411,41 @@ mod tests {
 
     fn card() -> Flashcard {
         Flashcard::new("Q".into(), "A".into(), None, None)
+    }
+
+    #[test]
+    fn corrupt_deck_is_never_replaced_by_an_empty_one() {
+        let dir = std::env::temp_dir().join(format!("annotate-cards-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flashcards.json");
+        std::fs::write(&path, b"{not valid json").unwrap();
+
+        let engine = SpacedRepetitionEngine::load(path.clone());
+        // Saving must be disabled so an empty in-memory deck cannot overwrite
+        // the original file.
+        assert!(engine.persist().is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"{not valid json");
+        let quarantined = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"))
+            .count();
+        assert_eq!(quarantined, 1);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn reload_failure_keeps_the_current_deck() {
+        let dir = std::env::temp_dir().join(format!("annotate-cards-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("flashcards.json");
+        std::fs::write(&path, b"broken").unwrap();
+        let mut engine = SpacedRepetitionEngine::with_cards(vec![card()]);
+        engine.persist_path = Some(path);
+        assert!(engine.reload().is_err());
+        assert_eq!(engine.cards.len(), 1);
+        assert!(engine.persist().is_err());
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]

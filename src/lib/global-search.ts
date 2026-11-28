@@ -4,7 +4,7 @@
  * search panel only supplies documents.
  */
 
-export type SearchKind = 'note' | 'pdf' | 'book' | 'card' | 'article' | 'quote';
+export type SearchKind = 'note' | 'pdf' | 'book' | 'card' | 'article' | 'quote' | 'board';
 
 /** One searchable document. */
 export interface SearchDoc {

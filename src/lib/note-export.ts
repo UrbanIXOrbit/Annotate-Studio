@@ -1,3 +1,5 @@
+import { normalizeNewlines } from './newlines.ts';
+export { normalizeNewlines };
 import { inlineText, isSafeUrl, parseMarkdown, type Block, type Inline } from './markdown.ts';
 import { exportFileStem } from './annotations.ts';
 
@@ -58,10 +60,6 @@ export function stripFrontMatter(markdown: string): string {
   const firstLine = match[1].split(/\r?\n/).find((line) => line.trim() !== '') ?? '';
   if (!/^[A-Za-z0-9_-]+[ \t]*:/.test(firstLine)) return text;
   return text.slice(match[0].length).replace(/^\s*\n/, '');
-}
-
-export function normalizeNewlines(text: string): string {
-  return text.replace(/\r\n?/g, '\n');
 }
 
 // ───────── plain text ─────────

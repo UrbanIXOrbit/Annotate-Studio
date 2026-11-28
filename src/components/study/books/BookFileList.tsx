@@ -33,7 +33,7 @@ import {
   X,
 } from 'lucide-react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { openExternalFile, revealExternalFile, errorMessage } from '@/lib/tauri-commands';
+import { errorMessage, grantExternalPath, openExternalFile, revealExternalFile } from '@/lib/tauri-commands';
 import { appConfirm } from '@/lib/ui-dialogs';
 import { isCitationCapable } from '@/lib/book-citations';
 import { CitationsDialog } from './CitationsDialog';
@@ -561,6 +561,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
 
       if (selected) {
         const paths = Array.isArray(selected) ? selected : [selected];
+        await Promise.all(paths.map((path) => grantExternalPath(path).catch(() => undefined)));
         const result = await importFiles(projectId, selectedFolderId, paths);
 
         // Successful adds are visible in the list immediately; the banner

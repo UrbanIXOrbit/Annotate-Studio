@@ -1,3 +1,4 @@
+import { normalizeNewlines } from '@/lib/newlines.ts';
 import { create } from 'zustand';
 import { readExternalFileBytes, readNote, writeExternalFileBytes, writeTextFile } from '@/lib/tauri-commands';
 import { registerFlusher } from '@/lib/persist';
@@ -17,10 +18,6 @@ export interface NoteBuffer {
   diskContent: string | null;
   /** Disk changed since load/save while this buffer has unsaved edits. */
   conflict: boolean;
-}
-
-function normalizeNewlines(text: string): string {
-  return text.replace(/\r\n?/g, '\n');
 }
 
 /** Read a note kept outside the workspace through the external file commands,
@@ -58,6 +55,8 @@ interface NotesStore {
   edit: (path: string, content: string) => void;
   save: (path: string) => Promise<void>;
   move: (oldPath: string, newPath: string) => void;
+  /** Invalidate in-flight saves without discarding the editor buffer. */
+  invalidate: (path: string) => void;
   drop: (path: string) => void;
   reset: (path: string, content: string) => void;
   resolveConflict: (path: string, choice: 'keep' | 'disk') => Promise<void>;
@@ -68,6 +67,7 @@ const SAVE_DELAY = 700;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
 const inflight = new Map<string, Promise<void>>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
+const saveGenerations = new Map<string, number>();
 const retryAttempts = new Map<string, number>();
 
 function clearRetryTimer(path: string): void {
@@ -155,6 +155,7 @@ export const useNotes = create<NotesStore>((set, get) => {
       timers.delete(path);
       const previous = inflight.get(path);
       if (previous) await previous.catch(() => {});
+      const generation = saveGenerations.get(path) ?? 0;
       const buffer = get().buffers[path];
       if (!buffer || !buffer.dirty || !buffer.editable || buffer.conflict) return;
       const content = buffer.content;
@@ -185,6 +186,9 @@ export const useNotes = create<NotesStore>((set, get) => {
         : writeTextFile(path, payload)
       )
         .then((file) => {
+          // The file may have been deleted or renamed while the write was in
+          // flight; adding it back to the library would resurrect it.
+          if ((saveGenerations.get(path) ?? 0) !== generation) return;
           const latest = get().buffers[path];
           patch(path, {
             saving: false,
@@ -295,8 +299,15 @@ export const useNotes = create<NotesStore>((set, get) => {
       await get().save(path);
     },
 
-    drop: (path) => {
+    invalidate: (path) => {
+      saveGenerations.set(path, (saveGenerations.get(path) ?? 0) + 1);
       clearRetry(path);
+      const timer = timers.get(path);
+      if (timer) clearTimeout(timer);
+      timers.delete(path);
+    },
+    drop: (path) => {
+      get().invalidate(path);
       const timer = timers.get(path);
       if (timer) clearTimeout(timer);
       timers.delete(path);

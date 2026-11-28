@@ -57,7 +57,13 @@ pub fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
         std::process::id(),
         TEMP_COUNTER.fetch_add(1, Ordering::Relaxed)
     ));
-    let backup_result = std::fs::copy(path, &backup);
+    // Never truncate the original unless a safety copy was made first.
+    if let Err(error) = std::fs::copy(path, &backup) {
+        return Err(format!(
+            "Could not back up {} before writing: {error}",
+            path.display()
+        ));
+    }
     let result = (|| -> std::io::Result<()> {
         let mut file = std::fs::OpenOptions::new().write(true).truncate(true).open(path)?;
         file.write_all(bytes)?;
@@ -65,15 +71,22 @@ pub fn write_in_place(path: &Path, bytes: &[u8]) -> Result<(), String> {
     })();
     match result {
         Ok(()) => {
+            // A leftover backup is harmless; keep it if cleanup fails.
             let _ = std::fs::remove_file(&backup);
             Ok(())
         }
         Err(err) => {
-            if backup_result.is_ok() {
-                let _ = std::fs::copy(&backup, path);
-                let _ = std::fs::remove_file(&backup);
+            match std::fs::copy(&backup, path) {
+                Ok(_) => {
+                    let _ = std::fs::remove_file(&backup);
+                    Err(format!("Failed to write {}: {err}. The original was restored.", path.display()))
+                }
+                Err(restore) => Err(format!(
+                    "Failed to write {}: {err}. Could not restore the original ({restore}); a copy is kept at {}",
+                    path.display(),
+                    backup.display()
+                )),
             }
-            Err(format!("Failed to write {}: {err}", path.display()))
         }
     }
 }
@@ -102,17 +115,41 @@ pub fn read_json<T: DeserializeOwned>(path: &Path) -> Option<T> {
     }
 }
 
+/// Read a persisted file, distinguishing "not there yet" from "unreadable".
+/// Corrupt files are quarantined and reported so callers never replace them
+/// with empty state and silently overwrite the only copy.
+pub fn read_json_strict<T: DeserializeOwned>(path: &Path) -> Result<Option<T>, String> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let data = std::fs::read(path)
+        .map_err(|error| format!("Could not read {}: {error}", path.display()))?;
+    if data.iter().all(|byte| byte.is_ascii_whitespace()) {
+        return Ok(None);
+    }
+    match serde_json::from_slice::<T>(&data) {
+        Ok(value) => Ok(Some(value)),
+        Err(error) => {
+            quarantine(path);
+            Err(format!(
+                "{} is unreadable ({error}). A copy was kept alongside it.",
+                path.display()
+            ))
+        }
+    }
+}
+
 pub fn read_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> T {
     read_json(path).unwrap_or_default()
 }
 
-fn quarantine(path: &Path) {
+pub fn quarantine(path: &Path) {
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
     let file_name = path
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_else(|| "data".into());
-    let backup = path.with_file_name(format!("{file_name}.corrupt-{stamp}"));
+    let backup = path.with_file_name(format!("{file_name}.corrupt-{stamp}-{}", uuid::Uuid::new_v4().simple()));
     let _ = std::fs::copy(path, backup);
 }
 
@@ -134,6 +171,49 @@ mod tests {
             .unwrap()
             .filter_map(|entry| entry.ok())
             .filter(|entry| entry.file_name().to_string_lossy().starts_with(".tmp-"))
+            .collect();
+        assert!(leftovers.is_empty());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn strict_json_read_distinguishes_missing_from_corrupt() {
+        let dir = std::env::temp_dir().join(format!("annotate-storage-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let missing = dir.join("missing.json");
+        assert!(read_json_strict::<Vec<i32>>(&missing).unwrap().is_none());
+
+        let corrupt = dir.join("corrupt.json");
+        std::fs::write(&corrupt, b"{not json").unwrap();
+        let error = read_json_strict::<Vec<i32>>(&corrupt).unwrap_err();
+        assert!(error.contains("unreadable"), "{error}");
+        // The original must be preserved, never replaced by empty state.
+        assert_eq!(std::fs::read(&corrupt).unwrap(), b"{not json");
+        let quarantined = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().contains(".corrupt-"))
+            .count();
+        assert_eq!(quarantined, 1);
+
+        let valid = dir.join("valid.json");
+        std::fs::write(&valid, b"[1,2,3]").unwrap();
+        assert_eq!(read_json_strict::<Vec<i32>>(&valid).unwrap(), Some(vec![1, 2, 3]));
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn in_place_write_keeps_content_and_cleans_up_backup() {
+        let dir = std::env::temp_dir().join(format!("annotate-storage-{}", uuid::Uuid::new_v4()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("note.txt");
+        std::fs::write(&path, b"original").unwrap();
+        write_in_place(&path, b"updated").unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"updated");
+        let leftovers: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .filter_map(|entry| entry.ok())
+            .filter(|entry| entry.file_name().to_string_lossy().starts_with(".bak-"))
             .collect();
         assert!(leftovers.is_empty());
         std::fs::remove_dir_all(dir).unwrap();

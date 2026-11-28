@@ -95,6 +95,11 @@ fn patch_wav_header(path: &Path) -> Result<(), String> {
     if length < 44 {
         return Err("Nothing was captured during the recording.".into());
     }
+    // Classic RIFF/WAV stores sizes as 32-bit integers. Wrapping them would
+    // produce a file that players read with the wrong length.
+    if length - 8 > u32::MAX as u64 || length - 44 > u32::MAX as u64 {
+        return Err("This recording is too long for the WAV format (over 4 GB). Split it into shorter recordings.".into());
+    }
     let mut file = OpenOptions::new()
         .write(true)
         .open(path)

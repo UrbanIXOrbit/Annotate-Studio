@@ -61,7 +61,7 @@ import { ensureCaptureFolder } from '@/lib/workspace-actions';
 import { joinExternalPath } from '@/lib/external-paths';
 import {
   isTauri, readFileBytes, readExternalFileBytes, writeExternalFileBytes, writeFileBytes,
-  fileFingerprint, saveRecoveryFile, writeExternalCopy, type FileFingerprint,
+  fileFingerprint, grantExternalPath, saveRecoveryFile, writeExternalCopy, type FileFingerprint,
 } from '@/lib/tauri-commands';
 import { registerFlusher } from '@/lib/persist';
 import { registerPdfSaver, trackPdfSave, waitForPdfSaves } from '@/lib/pdf-saves';
@@ -1494,6 +1494,7 @@ function PdfWorkspace({
               const target = await save({ filters: [{ name: 'PDF', extensions: ['pdf'] }] });
               if (!target) return;
               await writeExternalCopy(target, conflict.buffer);
+              await grantExternalPath(target).catch(() => undefined);
               markResolved();
               setConflict(null);
               useCanvas.getState().openResource({ type: 'pdf', title: `${title} (copy)`, filePath: target }, { isExternal: true });

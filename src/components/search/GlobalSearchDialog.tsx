@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, FileText, Globe, Layers, Quote as QuoteIcon, Search, StickyNote } from 'lucide-react';
+import { LayoutDashboard,
+ BookOpen, FileText, Globe, Layers, Quote as QuoteIcon, Search, StickyNote } from 'lucide-react';
 import Dialog from '@/components/ui/Dialog';
 import type { SearchHit, SearchKind } from '@/lib/global-search';
 import { cn } from '@/lib/utils';
@@ -14,6 +15,7 @@ const KIND_META: Record<SearchKind, { label: string; icon: React.ReactNode }> = 
   card: { label: 'Cards', icon: <Layers size={14} /> },
   article: { label: 'Articles', icon: <Globe size={14} /> },
   quote: { label: 'Quotes', icon: <QuoteIcon size={14} /> },
+  board: { label: 'Canvases', icon: <LayoutDashboard size={14} /> },
 };
 
 const SCOPES: Array<{ id: SearchScope; label: string }> = [

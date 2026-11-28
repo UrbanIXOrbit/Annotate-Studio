@@ -39,6 +39,9 @@ import {
   setDefaultAIProvider,
   testAIProvider,
   type ProviderInfo,
+  clearStudyActivity,
+  getRecentActivity,
+  grantExternalPath,
 } from '@/lib/tauri-commands';
 import { flushAll } from '@/lib/persist';
 import { copyText, cn } from '@/lib/utils';
@@ -89,6 +92,7 @@ const MODEL_HINTS: Record<string, string> = {
 
 function ProvidersPane() {
   const providers = useProviders((state) => state.providers);
+  const providerError = useProviders((state) => state.error);
   const setProviders = useProviders((state) => state.set);
   const refresh = useProviders((state) => state.refresh);
   const [type, setType] = useState('openai');
@@ -168,7 +172,9 @@ function ProvidersPane() {
 
       <div className="settings-card">
         <h3>Your models</h3>
-        {providers.length === 0 ? (
+        {providerError ? (
+          <p className="muted">Saved providers could not be read: {providerError}. You can add one below, but existing keys may still be stored on disk.</p>
+        ) : providers.length === 0 ? (
           <p className="muted">No providers yet — add one below.</p>
         ) : (
           <div className="provider-list">
@@ -272,7 +278,11 @@ function DataPane() {
   const [busy, setBusy] = useState<'export' | 'import' | 'snapshot' | null>(null);
   const [relinkOpen, setRelinkOpen] = useState(false);
   const [includeExternal, setIncludeExternal] = useState(false);
+  const [activityOpen, setActivityOpen] = useState(false);
+  const [activities, setActivities] = useState<Awaited<ReturnType<typeof getRecentActivity>>>([]);
   const autoSnapshots = useSettings((state) => state.autoSnapshots);
+  const update = useSettings((state) => state.update);
+  const trackStudyActivity = useSettings((state) => state.trackStudyActivity);
   const noteFolder = useSettings((state) => state.noteFolder);
   const recordingFolder = useSettings((state) => state.recordingFolder);
   const inboxNotePath = useSettings((state) => state.inboxNotePath);
@@ -304,6 +314,7 @@ function DataPane() {
       const { open } = await import('@tauri-apps/plugin-dialog');
       const folder = await open({ directory: true, multiple: false });
       if (typeof folder !== 'string') return;
+      await grantExternalPath(folder).catch(() => undefined);
       const clean = folder.replace(/[\\/]+$/, '');
       const separator = /\\/.test(clean) && !clean.includes('/') ? '\\' : '/';
       useSettings.getState().update(
@@ -481,6 +492,40 @@ function DataPane() {
           <Link2 size={15} /> Find missing files…
         </button>
       </div>
+      <div className="settings-card">
+        <h3>Study activity</h3>
+        <p className="muted">A local journal of study sessions, flashcard reviews and exams. Nothing is uploaded. <button type="button" className="link-btn" onClick={() => openHelp('privacy')}>Privacy details</button></p>
+        <label className="checkbox-row">
+          <input type="checkbox" checked={trackStudyActivity} onChange={(event) => update({ trackStudyActivity: event.target.checked })} />
+          Record study activity on this device
+        </label>
+        <div className="page-actions">
+          <button type="button" className="btn btn-secondary" onClick={() => {
+            void getRecentActivity().then(setActivities).catch((error) => toast.error('Could not read activity', error));
+            setActivityOpen(true);
+          }}>View activity…</button>
+          <button type="button" className="btn btn-ghost" onClick={() => {
+            void clearStudyActivity().then(() => { setActivities([]); toast.success('Activity log cleared'); }).catch((error) => toast.error('Could not clear activity', error));
+          }}>Clear activity</button>
+        </div>
+        {activityOpen && (
+          <div className="activity-viewer">
+            {activities.length === 0 ? (
+              <p className="muted">No activity recorded yet.</p>
+            ) : (
+              <ul>
+                {activities.slice(0, 100).map((entry) => (
+                  <li key={entry.id}>
+                    <span>{entry.label}</span>
+                    <small>{new Date(entry.timestamp).toLocaleString()} · {entry.activity_type}{entry.duration_seconds ? ` · ${Math.round(entry.duration_seconds / 60)} min` : ''}</small>
+                  </li>
+                ))}
+              </ul>
+            )}
+            <button type="button" className="btn btn-ghost btn-sm" onClick={() => setActivityOpen(false)}>Close</button>
+          </div>
+        )}
+      </div>
       <ExternalRelinkDialog open={relinkOpen} onClose={() => setRelinkOpen(false)} />
     </div>
   );
@@ -493,6 +538,8 @@ export default function SettingsTab() {
   const appScale = useSettings((state) => state.appScale);
   const notificationsEnabled = useSettings((state) => state.notificationsEnabled);
   const newItemAtPointer = useSettings((state) => state.newItemAtPointer);
+  const mindmapAutoLayout = useSettings((state) => state.mindmapAutoLayout);
+  const mindmapDirection = useSettings((state) => state.mindmapDirection);
   const update = useSettings((state) => state.update);
   const scales = useMemo(() => [90, 100, 110, 125, 150], []);
 
@@ -558,6 +605,23 @@ export default function SettingsTab() {
         {pane === 'interface' && (
           <div className="settings-section">
             <h2>Interface</h2>
+            <div className="settings-card">
+              <h3>Mind maps</h3>
+              <label className="checkbox-row">
+                <input type="checkbox" checked={mindmapAutoLayout} onChange={(event) => update({ mindmapAutoLayout: event.target.checked })} />
+                Keep maps tidied automatically
+              </label>
+              <div className="field">
+                <span className="field-label">Layout direction</span>
+                <div className="chip-row">
+                  {(['right', 'down', 'radial'] as const).map((direction) => (
+                    <button key={direction} type="button" className={cn('chip', mindmapDirection === direction && 'chip-active')} onClick={() => update({ mindmapDirection: direction })}>
+                      {direction === 'right' ? 'Left to right' : direction === 'down' ? 'Top to bottom' : 'Radial'}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
             <div className="settings-card">
               <h3>Interface size</h3>
               <input

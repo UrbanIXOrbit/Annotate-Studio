@@ -13,6 +13,7 @@ import { useCanvas, type Resource } from '@/store/canvas';
 import { resolveWikiLink, useLibrary } from '@/store/library';
 import { useNotes } from '@/store/notes';
 import { openFileOnCanvas, readDocumentText } from '@/lib/workspace-actions';
+import { collectConcepts, findMentions, type ConceptMention } from '@/lib/auto-links';
 import { useApp } from '@/store/app';
 
 /* ---------- Node identity ---------- */
@@ -36,7 +37,7 @@ export interface GraphNode {
 export interface GraphEdge {
   from: string;
   to: string;
-  kind: 'link' | 'connector';
+  kind: 'link' | 'connector' | 'auto';
   label?: string;
 }
 
@@ -151,6 +152,16 @@ function resourceDocs(): Array<LinkDoc & { kind: GraphKind }> {
   const { workspaces } = useCanvas.getState();
   return workspaces.flatMap((workspace) =>
     workspace.resources.flatMap((resource): Array<LinkDoc & { kind: GraphKind }> => {
+      if (resource.type === 'board') {
+        const list = useCanvas.getState().boards[resource.boardWorkspaceId ?? workspace.id] ?? [];
+        const target = list.find((board) => board.id === resource.boardId);
+        return [{
+          path: resourceNodeId(workspace.id, resource),
+          title: resource.title,
+          markdown: [resource.title, target?.name ?? '', ...(target?.resources.map((item) => item.title) ?? [])].join('\n'),
+          kind: 'other' as GraphKind,
+        }];
+      }
       if (resource.content) {
         const kind: GraphKind = resource.type === 'card' ? 'card' : resource.type === 'article' ? 'article' : 'other';
         return [{ path: resourceNodeId(workspace.id, resource), title: resource.title, markdown: resource.content, kind }];
@@ -198,15 +209,23 @@ let modelCache: { key: string; model: GraphModel } | null = null;
 export function getGraphModel(): GraphModel {
   const state = useGraph.getState();
   const canvas = useCanvas.getState();
-  const key = `${state.revision}|${canvas.activeWorkspaceId}|${canvas.workspaces}`;
+  // Include card titles and live note text so new/renamed concepts and edits
+  // invalidate the cached model even without an explicit revision bump.
+  const cardKey = canvas.workspaces
+    .map((workspace) => workspace.resources
+      .filter((resource) => resource.type === 'card' || resource.mindmap)
+      .map((resource) => `${resource.id}:${resource.title}`)
+      .join(','))
+    .join('|');
+  const noteKey = Object.entries(useNotes.getState().buffers)
+    .filter(([, buffer]) => buffer.status === 'ready')
+    .map(([path, buffer]) => `${path}:${buffer.content.length}`)
+    .join(',');
+  const key = `${state.revision}|${canvas.activeWorkspaceId}|${cardKey}|${noteKey}`;
   if (modelCache?.key === key) return modelCache.model;
   const model = computeGraph();
   modelCache = { key, model };
   return model;
-}
-
-export function invalidateGraphModel(): void {
-  modelCache = null;
 }
 
 export function computeGraph(): GraphModel {
@@ -230,6 +249,20 @@ export function computeGraph(): GraphModel {
   };
   const resolved = resolveLinks(index, resolve);
 
+  // Automatic concept links: card titles act as concepts, mentions in any
+  // indexed document become edges. Derived only — never written back.
+  const concepts = collectConcepts(
+    useCanvas.getState().workspaces.flatMap((workspace) =>
+      workspace.resources
+        .filter((resource) => resource.type === 'card' || resource.mindmap)
+        .map((resource) => ({ id: resourceNodeId(workspace.id, resource), title: resource.title })),
+    ).slice(0, 200),
+  );
+  const autoMentions: ConceptMention[] = concepts.length === 0
+    ? []
+    : docs.flatMap((doc) => findMentions({ id: doc.path, text: doc.markdown }, concepts))
+        .filter((mention) => mention.from !== mention.to);
+
   // Node metadata: kind + title for every node that ends up in the graph.
   const meta = new Map<string, { title: string; kind: GraphKind }>();
   for (const doc of docs) {
@@ -240,6 +273,15 @@ export function computeGraph(): GraphModel {
     }
     const file = files.find((candidate) => candidate.path === doc.path);
     meta.set(doc.path, file ? { title: docTitle(file), kind: kindForFile(file) } : { title: doc.title, kind: 'other' });
+  }
+  // Every card is a graph node even with an empty body — its title can be a
+  // concept that notes mention, so it must be present to receive auto edges.
+  for (const workspace of useCanvas.getState().workspaces) {
+    for (const resource of workspace.resources) {
+      if (resource.type !== 'card' && !resource.mindmap) continue;
+      const id = resourceNodeId(workspace.id, resource);
+      if (!meta.has(id)) meta.set(id, { title: resource.title, kind: 'card' });
+    }
   }
   // Connector endpoints that carry no text (PDFs, books, images…).
   for (const edge of connectorEdges()) {
@@ -269,7 +311,26 @@ export function computeGraph(): GraphModel {
         .map((link) => ({ from: link.from, to: link.to, kind: 'link' as const })),
     ),
     ...connectorEdges(),
+    ...autoMentions.map((mention) => ({
+      from: mention.from,
+      to: mention.to,
+      kind: 'auto' as const,
+      label: mention.label,
+    })),
   ];
+
+  // Surface concept mentions in the same backlink/outgoing panels as wiki links.
+  for (const mention of autoMentions) {
+    const link = { from: mention.from, to: mention.to, target: mention.label, resolved: true };
+    const existing = resolved.backlinks.get(mention.to) ?? [];
+    if (!existing.some((item) => item.from === mention.from && item.target === mention.label)) {
+      resolved.backlinks.set(mention.to, [...existing, link]);
+    }
+    const outgoing = resolved.outgoing.get(mention.from) ?? [];
+    if (!outgoing.some((item) => item.to === mention.to)) {
+      resolved.outgoing.set(mention.from, [...outgoing, link]);
+    }
+  }
 
   const degrees = new Map<string, number>();
   const bump = (id: string) => degrees.set(id, (degrees.get(id) ?? 0) + 1);

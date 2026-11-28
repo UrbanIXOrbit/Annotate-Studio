@@ -1,3 +1,4 @@
+import { toast } from '@/store/toast';
 import { create } from 'zustand';
 import {
   loadChatSessions,
@@ -70,6 +71,7 @@ export interface ChatSession {
 
 export interface SessionStore {
   hydrated: boolean;
+  loadFailed: boolean;
   sessions: ChatSession[];
   activeId: string | null;
   hydrate: () => Promise<void>;
@@ -157,6 +159,7 @@ function createSessionStore(
 
     return {
       hydrated: false,
+  loadFailed: false,
       sessions: [],
       activeId: null,
       hydrate: async () => {
@@ -166,8 +169,11 @@ function createSessionStore(
           sessions = (await load())
             .map((raw, index) => migrateSession(raw, index, prefix))
             .filter((s): s is ChatSession => s !== null);
-        } catch {
+        } catch (error) {
           sessions = [];
+          toast.error('Chat history could not be read', 'Changes will not be saved until restart. A copy of the unreadable file was kept.');
+          console.warn('Chat sessions load failed:', error);
+          set({ loadFailed: true });
         }
         sessions.sort((a, b) => b.updatedAt - a.updatedAt);
         set({ sessions, activeId: sessions[0]?.id ?? null, hydrated: true });
@@ -223,7 +229,7 @@ function createSessionStore(
   });
 
   store.subscribe((state, previous) => {
-    if (!state.hydrated || !previous.hydrated || state.sessions === previous.sessions) return;
+    if (!state.hydrated || !previous.hydrated || state.loadFailed || state.sessions === previous.sessions) return;
     saver.schedule(state.sessions.filter((s) => s.messages.length > 0 || s.id === state.activeId));
   });
 

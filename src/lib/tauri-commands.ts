@@ -131,10 +131,11 @@ function toBytes(value: unknown): Uint8Array {
 }
 
 export const listWorkspaceFiles = () => call<StudyFile[]>('list_workspace_files');
-export const statWorkspaceFile = (path: string) => call<StudyFile | null>('stat_workspace_file', { path });
 /** Metadata for a file at an absolute path outside the workspace, referenced in place. */
 export const statExternalFile = (path: string) => call<StudyFile | null>('stat_external_file', { path });
 export const pathExists = (path: string) => call<boolean>('path_exists', { path });
+/** Remember a path the user chose through a dialog for future sessions. */
+export const grantExternalPath = (path: string) => call<void>('grant_external_path', { path });
 
 export interface FileFingerprint {
   size: number;
@@ -238,11 +239,19 @@ export const saveMotivationSessions = (sessions: unknown[]) => call<void>('save_
 export const logStudyActivity = (activityType: string, label: string, durationSeconds: number, metadata?: string) =>
   call<void>('log_study_activity', { activityType, label, durationSeconds: Math.max(0, Math.round(durationSeconds)), metadata });
 export const getStudyStats = () => call<StudyStats>('get_study_stats');
+export interface StudyActivity {
+  id: string;
+  activity_type: string;
+  label: string;
+  duration_seconds: number;
+  metadata: string | null;
+  timestamp: string;
+}
+export const getRecentActivity = () => call<StudyActivity[]>('get_recent_activity');
+export const clearStudyActivity = () => call<void>('clear_study_activity');
 
 
 export const getFlashcards = () => call<Flashcard[]>('get_flashcards');
-export const getFlashcardStats = () => call<RepetitionStats>('get_flashcard_stats');
-export const countDueFlashcards = () => call<number>('count_due_flashcards');
 export const createFlashcard = (front: string, back: string, collectionId?: string | null, sourceFile?: string) =>
   call<Flashcard>('create_flashcard', { front, back, collectionId: collectionId ?? null, sourceFile });
 export const updateFlashcard = (id: string, front: string, back: string, collectionId?: string | null) =>
@@ -251,9 +260,6 @@ export const reviewFlashcard = (cardId: string, quality: ReviewQuality) => call<
 export const deleteFlashcard = (cardId: string) => call<boolean>('delete_flashcard', { cardId });
 export const deleteFlashcardsByCollection = (collectionId: string) =>
   call<number>('delete_flashcards_by_collection', { collectionId });
-export const resetFlashcards = (collectionId?: string | null, periodDays?: number) =>
-  call<number>('reset_flashcards', { collectionId: collectionId ?? null, periodDays });
-
 export interface ChatOptions {
   model?: string;
   temperature?: number;

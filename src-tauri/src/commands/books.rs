@@ -9,7 +9,7 @@ use tauri::{AppHandle, State};
 
 use crate::external_access::{ensure_external_access, external_read_allowed};
 use crate::state::AppState;
-use crate::storage::{read_json, write_atomic, write_json};
+use crate::storage::{read_json_strict, write_atomic, write_json};
 
 const EPUB_ANNOTATIONS_PATH: &str = "META-INF/annotations.json";
 const MAX_ANNOTATION_SET_BYTES: usize = 10 * 1024 * 1024;
@@ -48,7 +48,7 @@ fn read_epub_annotation_set(full: &Path) -> Result<Option<Value>, String> {
         fs::read(full).map_err(|error| format!("Could not read {}: {error}", full.display()))?;
     let mut archive = zip::ZipArchive::new(Cursor::new(bytes))
         .map_err(|error| format!("This EPUB archive could not be read: {error}"))?;
-    let mut file = match archive.by_name(EPUB_ANNOTATIONS_PATH) {
+    let file = match archive.by_name(EPUB_ANNOTATIONS_PATH) {
         Ok(file) => file,
         Err(zip::result::ZipError::FileNotFound) => return Ok(None),
         Err(error) => {
@@ -60,9 +60,15 @@ fn read_epub_annotation_set(full: &Path) -> Result<Option<Value>, String> {
     if file.size() as usize > MAX_ANNOTATION_SET_BYTES {
         return Err("The EPUB annotation set is too large to read.".into());
     }
+    // The declared zip-entry size is untrusted; cap the actual read as well.
     let mut json = String::new();
-    file.read_to_string(&mut json)
+    let mut limited = file.take(MAX_ANNOTATION_SET_BYTES as u64 + 1);
+    limited
+        .read_to_string(&mut json)
         .map_err(|error| format!("Could not read embedded EPUB annotations: {error}"))?;
+    if json.len() > MAX_ANNOTATION_SET_BYTES {
+        return Err("The EPUB annotation set is too large to read.".into());
+    }
     let value: Value = serde_json::from_str(&json)
         .map_err(|error| format!("The embedded EPUB annotation set is invalid: {error}"))?;
     validate_annotation_set(&value)?;
@@ -384,7 +390,7 @@ pub fn load_books_state(state: State<'_, AppState>) -> Result<Value, String> {
         return Ok(Value::Null);
     }
 
-    Ok(read_json(&books_file).unwrap_or(Value::Null))
+    Ok(read_json_strict(&books_file)?.unwrap_or(Value::Null))
 }
 
 /// Save books state to JSON file

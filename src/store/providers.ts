@@ -4,6 +4,7 @@ import { getAIProviders, type ProviderInfo } from '@/lib/tauri-commands';
 interface ProvidersStore {
   providers: ProviderInfo[];
   loaded: boolean;
+  error: string | null;
   refresh: () => Promise<ProviderInfo[]>;
   set: (providers: ProviderInfo[]) => void;
 }
@@ -26,17 +27,21 @@ export const PROVIDER_LABELS: Record<string, string> = {
 export const useProviders = create<ProvidersStore>((set) => ({
   providers: [],
   loaded: false,
+  error: null,
   refresh: async () => {
     try {
       const providers = await getAIProviders();
-      set({ providers, loaded: true });
+      set({ providers, loaded: true, error: null });
       return providers;
-    } catch {
-      set({ loaded: true });
+    } catch (error) {
+      set({
+        loaded: true,
+        error: error instanceof Error ? error.message : 'Could not read saved AI providers.',
+      });
       return [];
     }
   },
-  set: (providers) => set({ providers, loaded: true }),
+  set: (providers) => set({ providers, loaded: true, error: null }),
 }));
 
 export function resolveModel(selected: string, providers: ProviderInfo[]): ProviderInfo | undefined {

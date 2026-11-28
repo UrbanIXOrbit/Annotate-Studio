@@ -106,6 +106,25 @@ impl Analytics {
             .collect()
     }
 
+    /// Recent activity entries, newest first, for the in-app privacy viewer.
+    pub fn recent(&self, limit: usize) -> Result<Vec<StudyActivity>, String> {
+        let _guard = self.lock.lock().map_err(|e| e.to_string())?;
+        let mut items = self.activities();
+        items.reverse();
+        items.truncate(limit);
+        Ok(items)
+    }
+
+    /// Remove the local activity journal entirely.
+    pub fn clear(&self) -> Result<(), String> {
+        let _guard = self.lock.lock().map_err(|e| e.to_string())?;
+        match std::fs::remove_file(&self.path) {
+            Ok(()) => Ok(()),
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),
+            Err(error) => Err(format!("Could not clear the activity log: {error}")),
+        }
+    }
+
     pub fn stats(&self) -> Result<StudyStats, String> {
         let activities = {
             let _guard = self.lock.lock().map_err(|e| e.to_string())?;

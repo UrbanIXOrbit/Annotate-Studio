@@ -304,9 +304,8 @@ export function buildReport(books: BookAnnotations[], filter: EntryFilter, title
   return { title, exportedAt, totalCount: reportBooks.reduce((sum, book) => sum + book.count, 0), books: reportBooks };
 }
 
-export function formatExportDate(date: Date): string {
-  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' });
-}
+import { formatExportDate } from './export-date.ts';
+export { formatExportDate };
 
 export function reportSummary(report: Report): string {
   const books = report.books.length;

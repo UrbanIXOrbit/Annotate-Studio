@@ -457,7 +457,8 @@ pub fn create_snapshot(state: State<'_, AppState>) -> Result<String, String> {
     let dir = &state.paths.backups_dir;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
-    let path = dir.join(format!("auto-{stamp}.anos"));
+    // A UUID suffix prevents two quick snapshots from overwriting each other.
+    let path = dir.join(format!("auto-{stamp}-{}.anos", uuid::Uuid::new_v4().simple()));
     write_archive(state.workspace.root(), &path, false)?;
     let mut snapshots: Vec<PathBuf> = std::fs::read_dir(dir)
         .map_err(|e| e.to_string())?
@@ -490,17 +491,19 @@ pub fn import_data(
     let staging = staging_dir(&root);
     let result = (|| -> Result<usize, String> {
         let (mut archive, entries) = open_backup(&source)?;
+        // Extract first: archived external files must exist in staging before
+        // they can be copied into the folder the user chose.
+        extract_entries(&mut archive, &entries, &staging)?;
         let mapping = match &external_target {
             Some(target) => restore_external_files(&mut archive, &entries, &staging, target)?,
             None => Vec::new(),
         };
-        extract_entries(&mut archive, &entries, &staging)?;
         rewrite_staged_paths(&staging, &mapping)?;
         let stamp = chrono::Local::now().format("%Y%m%d-%H%M%S");
         let safety = state
             .paths
             .backups_dir
-            .join(format!("before-import-{stamp}.anos"));
+            .join(format!("before-import-{stamp}-{}.anos", uuid::Uuid::new_v4().simple()));
         write_archive(&root, &safety, false)
             .map_err(|e| format!("Could not back up the current data before importing: {e}"))?;
         let mut engine = state.flashcards.lock().map_err(lock_error)?;
@@ -513,7 +516,7 @@ pub fn import_data(
                 ),
             }
         });
-        engine.reload();
+        engine.reload()?;
         outcome
     })();
     let _ = std::fs::remove_dir_all(&staging);

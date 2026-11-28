@@ -80,6 +80,17 @@ function resourceDocs(): SearchDoc[] {
           resourceId: resource.id,
         }];
       }
+      if (resource.type === 'board') {
+        const list = useCanvas.getState().boards[resource.boardWorkspaceId ?? workspace.id] ?? [];
+        const target = list.find((board) => board.id === resource.boardId);
+        return [{
+          path: `resource:${resource.id}`,
+          kind: 'board',
+          title: resource.title,
+          text: [resource.title, target?.name, ...(target?.resources.map((item) => item.title) ?? [])].filter(Boolean).join(' '),
+          resourceId: resource.id,
+        }];
+      }
       // Notes kept inline (pre-migration) are searchable through their content.
       if (resource.type === 'note' && resource.content) {
         return [{ path: `resource:${resource.id}`, kind: 'note', title: resource.title, text: resource.content, resourceId: resource.id }];

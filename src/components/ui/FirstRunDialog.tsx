@@ -6,7 +6,7 @@ import Dialog from './Dialog';
 import { useSettings } from '@/store/settings';
 import { useCanvas } from '@/store/canvas';
 import { promptDialog } from '@/store/dialogs';
-import { getDataDir, isTauri } from '@/lib/tauri-commands';
+import { grantExternalPath, getDataDir, isTauri } from '@/lib/tauri-commands';
 import { toast } from '@/store/toast';
 import { openHelp } from '@/lib/help';
 import { cn } from '@/lib/utils';
@@ -66,6 +66,7 @@ export default function FirstRunDialog() {
         defaultPath,
       });
       if (typeof picked !== 'string') return;
+      await grantExternalPath(picked).catch(() => undefined);
       useSettings.getState().update({ noteFolder: picked });
       setNoteFolder(picked);
     } catch (error) {
@@ -79,6 +80,7 @@ export default function FirstRunDialog() {
       message: 'A workspace keeps its own canvas, library and notes. You can add more at any time.',
       placeholder: 'e.g. Organic Chemistry',
       confirmLabel: 'Create',
+      validate: (value) => value.trim().length <= 80 ? null : 'Use 80 characters or fewer.',
     });
     if (name?.trim()) useCanvas.getState().createWorkspace(name);
   };

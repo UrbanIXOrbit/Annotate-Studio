@@ -5,6 +5,7 @@ import { isTauri, loadSettings, saveSettings } from '@/lib/tauri-commands';
 import { createSaver } from '@/lib/persist';
 import { clamp, uid } from '@/lib/utils';
 import { normalizeTags, removeTagFromMetas, renameTagInMetas, type FileMeta, type SavedCollection } from '@/lib/library-metadata';
+import { sanitizeCardProperties, type CardProperty } from '@/lib/card-properties';
 
 export const THEME_IDS = ['white', 'black', 'sepia', 'gray', 'forest', 'ocean', 'lavender', 'rose'] as const;
 export type ThemeMode = (typeof THEME_IDS)[number];
@@ -75,10 +76,18 @@ export interface PersistedSettings {
   newItemAtPointer: boolean;
   /** Keep local automatic snapshots of app-owned data (last five). */
   autoSnapshots: boolean;
+  /** Whether study activity is recorded to the local activity journal. */
+  trackStudyActivity: boolean;
+  /** Re-tidy a mind map automatically when nodes are added or removed. */
+  mindmapAutoLayout: boolean;
+  /** Preferred layout direction for mind maps. */
+  mindmapDirection: 'right' | 'down' | 'radial';
   /** Per-file app metadata (tags, star, private note) keyed by file path — never copied files. */
   fileMeta: Record<string, FileMeta>;
   /** Saved live filters (collections) evaluated against the current library. */
   collections: SavedCollection[];
+  /** User-defined properties available on cards. */
+  cardProperties: CardProperty[];
   /** Whether the one-time getting-started card has been dismissed. */
   firstRunSeen: boolean;
 }
@@ -112,8 +121,12 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   externalFiles: [],
   newItemAtPointer: false,
   autoSnapshots: false,
+  trackStudyActivity: true,
+  mindmapAutoLayout: false,
+  mindmapDirection: 'right',
   fileMeta: {},
   collections: [],
+  cardProperties: [],
   firstRunSeen: false,
 };
 
@@ -255,8 +268,14 @@ function sanitize(raw: unknown): PersistedSettings {
       : defaults.externalFiles,
     newItemAtPointer: bool(data.newItemAtPointer, defaults.newItemAtPointer),
     autoSnapshots: bool(data.autoSnapshots, defaults.autoSnapshots),
+    trackStudyActivity: bool(data.trackStudyActivity, defaults.trackStudyActivity),
+    mindmapAutoLayout: bool(data.mindmapAutoLayout, defaults.mindmapAutoLayout),
+    mindmapDirection: ['right', 'down', 'radial'].includes(String(data.mindmapDirection))
+      ? data.mindmapDirection as PersistedSettings['mindmapDirection']
+      : defaults.mindmapDirection,
     fileMeta: sanitizeFileMeta(data.fileMeta),
     collections: sanitizeCollections(data.collections),
+    cardProperties: sanitizeCardProperties(data.cardProperties),
     firstRunSeen: bool(data.firstRunSeen, defaults.firstRunSeen),
   };
 }
@@ -341,8 +360,12 @@ function snapshot(state: SettingsStore): PersistedSettings {
     externalFiles: state.externalFiles,
     newItemAtPointer: state.newItemAtPointer,
     autoSnapshots: state.autoSnapshots,
+    trackStudyActivity: state.trackStudyActivity,
+    mindmapAutoLayout: state.mindmapAutoLayout,
+    mindmapDirection: state.mindmapDirection,
     fileMeta: state.fileMeta,
     collections: state.collections,
+    cardProperties: state.cardProperties,
     firstRunSeen: state.firstRunSeen,
   };
 }

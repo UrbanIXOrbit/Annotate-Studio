@@ -2,9 +2,9 @@
 
 import React, { useEffect, useState } from 'react';
 import { listen } from '@tauri-apps/api/event';
-import { Database, FileText, FolderOpen, Highlighter, Layers, ShieldCheck, Sparkles } from 'lucide-react';
+import { Database, FileText, FolderOpen, Highlighter, Layers, LibraryBig, Link2, Network, ShieldCheck, Sparkles } from 'lucide-react';
 import Dialog from './Dialog';
-import { APP_SHORTCUTS } from '@/lib/view-shortcuts';
+import { APP_SHORTCUTS, MOD } from '@/lib/view-shortcuts';
 import { openHelp, type HelpTopic } from '@/lib/help';
 import { useApp } from '@/store/app';
 import { useSettings } from '@/store/settings';
@@ -15,6 +15,9 @@ const TOPICS: { id: HelpTopic; label: string; icon: React.ReactNode }[] = [
   { id: 'files', label: 'External files', icon: <FolderOpen size={14} /> },
   { id: 'workspaces', label: 'Workspaces', icon: <Layers size={14} /> },
   { id: 'annotations', label: 'Annotations', icon: <Highlighter size={14} /> },
+  { id: 'cards', label: 'Card Library', icon: <LibraryBig size={14} /> },
+  { id: 'mindmap', label: 'Mind maps', icon: <Network size={14} /> },
+  { id: 'concepts', label: 'Concept links', icon: <Link2 size={14} /> },
   { id: 'backup', label: 'Backup & restore', icon: <Database size={14} /> },
   { id: 'privacy', label: 'AI & privacy', icon: <ShieldCheck size={14} /> },
   { id: 'keys', label: 'Shortcuts', icon: <FileText size={14} /> },
@@ -41,12 +44,17 @@ export default function HelpDialog() {
     // The native macOS menu emits through Tauri's IPC, not the DOM event bus.
     let disposed = false;
     let unlisten: (() => void) | undefined;
-    void listen<string>('annotate:menu-help', (event) => {
-      if (!disposed) show(event.payload);
-    }).then((fn) => {
-      if (disposed) fn();
-      else unlisten = fn;
-    });
+    // Tauri IPC is unavailable in a plain browser; DOM events still work there.
+    try {
+      void listen<string>('annotate:menu-help', (event) => {
+        if (!disposed) show(event.payload);
+      }).then((fn) => {
+        if (disposed) fn();
+        else unlisten = fn;
+      }).catch(() => {});
+    } catch {
+      // Browser-only mode: skip native menu events.
+    }
 
     return () => {
       disposed = true;
@@ -87,8 +95,10 @@ export default function HelpDialog() {
               <p><button type="button" className="link-btn" onClick={() => setTopic('files')}>1. Your files stay where they are</button></p>
               <p><button type="button" className="link-btn" onClick={() => setTopic('workspaces')}>2. Workspaces keep projects separate</button></p>
               <p><button type="button" className="link-btn" onClick={() => setTopic('annotations')}>3. Annotations are collected for you</button></p>
-              <p><button type="button" className="link-btn" onClick={() => setTopic('backup')}>4. Back up your work</button></p>
-              <p><button type="button" className="link-btn" onClick={() => setTopic('privacy')}>5. AI is optional and private by default</button></p>
+              <p><button type="button" className="link-btn" onClick={() => setTopic('mindmap')}>4. Build a mind map from notes</button></p>
+              <p><button type="button" className="link-btn" onClick={() => setTopic('concepts')}>5. Let your titles link themselves</button></p>
+              <p><button type="button" className="link-btn" onClick={() => setTopic('backup')}>6. Back up your work</button></p>
+              <p><button type="button" className="link-btn" onClick={() => setTopic('privacy')}>7. AI is optional and private by default</button></p>
               <h3>Get around</h3>
               <p>Double-click the canvas for a note, or use the toolbar to open a PDF, add a book or record audio. Drag a window's title bar to move it, its edges to resize, and the handles on hover to connect windows. The History button lists recent items if you lose something.</p>
               <h3>Need a shortcut?</h3>
@@ -104,7 +114,7 @@ export default function HelpDialog() {
               <h3>What about files without a path?</h3>
               <p>Files pasted or dropped from a web page have no original location, so the app asks once for a folder to keep them in. The same folder is used for PDF captures. Change it in Settings → Data &amp; backup → "Captures &amp; generated files".</p>
               <h3>Notes and folders</h3>
-              <p>New notes are created in a folder you choose, not in app storage. Set it in Library or Settings → Data &amp; backup. Use <kbd>Ctrl/Cmd + Alt + I</kbd> anywhere to capture a thought into it.</p>
+              <p>New notes are created in a folder you choose, not in app storage. Set it in Library or Settings → Data &amp; backup. Use <kbd>{MOD} + Alt + I</kbd> anywhere to capture a thought into it.</p>
               <h3>If a file moves</h3>
               <p>Settings → Data &amp; backup → "Find missing files" reconnects references whose originals were moved or renamed.</p>
               <p><button type="button" className="link-btn" onClick={() => go('library')}>Go to Library</button></p>
@@ -115,6 +125,11 @@ export default function HelpDialog() {
             <div className="help-guide">
               <h3>One canvas per project</h3>
               <p>Each workspace has its own canvas windows, library references, notes, collections and recent files. Physical files can be shared between workspaces — only the references are separate.</p>
+              <h3>Canvases inside a workspace</h3>
+              <p>A workspace can hold several canvases. Use the canvas switcher at the left of the canvas toolbar to switch, rename, create or delete a canvas. Each canvas has its own windows and connections but shares the workspace's library, notes, tags and settings.</p>
+              <p>To include another canvas on the one you are viewing, choose <strong>Place canvas link…</strong> in the canvas switcher and pick from the list of other canvases — including canvases in other workspaces, shown as "Workspace / Canvas". The active canvas is not listed, so you cannot link a canvas to itself.</p>
+              <p>A placed link shows a small preview, the target's name, and the workspaces that link back to it. Clicking "Open canvas" switches to the target; the switcher also has a Back button for your recent canvases.</p>
+              <p>Drag a window onto a board link to move that window into the linked canvas. Canvas names and their contents are searchable and appear in the knowledge graph.</p>
               <h3>Create a workspace</h3>
               <p>Use the workspace switcher in the top bar → "New workspace". Give it a name, icon, colour and description with the settings button. "New workspace with current files" copies your library <em>references</em>, not the files.</p>
               <h3>Archive instead of delete</h3>
@@ -139,6 +154,57 @@ export default function HelpDialog() {
             </div>
           )}
 
+          {topic === 'cards' && (
+            <div className="help-guide">
+              <h3>One library per workspace</h3>
+              <p>The Card Library (sidebar, shortcut <kbd>0</kbd>) belongs to the active workspace, just like the main Library. Switch workspaces to see their cards. Undo and redo buttons sit beside the view switcher, or use <kbd>Ctrl</kbd>+<kbd>Z</kbd> and <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>Z</kbd>.</p>
+              <h3>Cards, not rows</h3>
+              <p>Cards appear as tiles showing their text, tags and source book. Right-click a tile (or use the ⋯ button) for actions: open on canvas, edit card, star, or delete. Double-click a tile to open it on the canvas. The card can be fully edited here — the canvas window stays clean.</p>
+              <h3>Three views</h3>
+              <p><strong>Cards</strong> shows a simple grid. <strong>Kanban</strong> groups by a shared select property — <strong>Status</strong> by default — by <strong>Tag</strong>, or by source book. A card with several tags appears in each matching column. Drag a tile into a Status column to change just that value; drag into a Tag column to <strong>add</strong> that tag while keeping the others. The Untagged and source-book columns are read-only — dragging never removes a tag. Use "Add Status to N cards" to seed the property in one step. <strong>Groups</strong> is a layout of your canvas groups: each group gets its own section with its cards, plus an Ungrouped section.</p>
+              <h3>Select cards and make groups</h3>
+              <p>Every card tile has a checkbox, and the toolbar has <strong>Select all</strong>. <strong>Group on canvas</strong> creates a canvas group, arranges those cards together and opens the canvas so you can see it. The action bar also lets you add the selection to an existing group or free them. In a group section, the eye button shows only that group's cards in the grid; the pencil renames it and the last button ungroups it. Deleting a card asks for confirmation first.</p>
+              <h3>Properties</h3>
+              <p>Choose <strong>Edit card…</strong> from a card's context menu to edit everything without returning to the canvas: title, captured quote, personal note, colour, star, tags, and the card's own properties. Select fields use a dropdown, dates a date picker and numbers a numeric field; values are checked before saving.</p>
+              <h3>Source documents</h3>
+              <p>The same dialog shows where a captured quote came from. <strong>Open source</strong> jumps to the page (and exact paragraph for e-books), <strong>Relink source…</strong> points the card at a moved or replaced file, and <strong>Remove</strong> clears the reference. Relinking asks for the desktop file picker and grants access to the chosen file. All edits are saved together with <strong>Save changes</strong>, as one undo step.</p>
+              <h3>Group on canvas</h3>
+              <p>In Kanban, click <strong>Group on canvas</strong> to arrange the current cards into coloured frames by a select property or source book. A card can have several tags, so while grouping by Tag, select the specific cards you want grouped first — the button then groups that selection. <strong>Clear generated groups</strong> removes generated frames without moving the cards.</p>
+            </div>
+          )}
+
+          {topic === 'mindmap' && (
+            <div className="help-guide">
+              <h3>Start a map</h3>
+              <p>Click <strong>Mind map</strong> in the canvas toolbar to place your first node, or right-click a note card and choose "Add child" to turn it into a node. Nodes are ordinary cards connected by arrows, so they live in your workspace and are included in backups.</p>
+              <h3>Grow it with the keyboard</h3>
+              <p>Focus a node (Tab reaches it), then press <kbd>Tab</kbd> for a new child or <kbd>Enter</kbd> on its label for a sibling. <kbd>F2</kbd> edits a label, <kbd>Delete</kbd> removes a node, and <kbd>C</kbd> collapses or expands a branch. Nodes can also be edited by clicking them.</p>
+              <h3>Tidy up</h3>
+              <p>Use the arrow keys to move through the tree: <kbd>←</kbd> to the parent, <kbd>→</kbd> to the first child, <kbd>↑</kbd>/<kbd>↓</kbd> between siblings. Holding Ctrl/Cmd with the arrows still moves the window itself.</p>
+              <p>Press <kbd>L</kbd> or choose "Auto layout" from a node's context menu to arrange the whole map. Drag nodes whenever you want — connections follow automatically. Collapsed branches are hidden, not deleted, and newly added children stay hidden until you expand.</p>
+              <p>Drag a node onto another node and release to re-parent it; the target is highlighted while you drag. Dropping on empty space just moves the node.</p>
+              <p>Click <strong>Outline</strong> in the canvas toolbar to create a fresh root idea and open its outline editor. The editor closes after you apply, so you can see the result. To edit an existing map, click a node and choose <strong>Edit as outline</strong> from its menu — the editor shows that branch only, not every outline at once.</p>
+              <p>The editor shows faint vertical guides for each level, with a numbered strip above them. Press <kbd>Tab</kbd> to indent a line, <kbd>Shift + Tab</kbd> to outdent, and <kbd>Enter</kbd> to continue at the same level. Then click <strong>Apply</strong> — renames, new ideas, deletions and re-parenting are applied together as one undo step. <kbd>{MOD} + Enter</kbd> also applies.</p>
+              <p>The node's context menu can colour branches, export the whole map as a Markdown outline, OPML or an SVG image, convert a node back to a note card, or delete an entire branch.</p>
+              <p>In Settings → Interface → "Mind maps" you can choose left-to-right, top-to-bottom or radial layout, and turn on automatic tidying so the map stays neat as it grows.</p>
+              <p><button type="button" className="link-btn" onClick={() => go('canvas')}>Go to canvas</button></p>
+            </div>
+          )}
+
+          {topic === 'concepts' && (
+            <div className="help-guide">
+              <h3>What it does</h3>
+              <p>Give a card a meaningful title — "Mitochondria", "Photosynthesis", "Due process". That title becomes a concept. Whenever the same words appear in a note or in a PDF/book highlight, Annotate Studio connects them for you. You don't need to type a link.</p>
+              <h3>How to use it</h3>
+              <p>Just write and annotate normally. There is nothing to switch on. Titles of two letters or fewer, and generic words like "note" or "idea", are ignored. Whole words only — "gene" will not match "genetics".</p>
+              <h3>Where to see the links</h3>
+              <p>Open the <strong>link graph</strong> from the toolbar: concept links appear as dashed lines alongside your wiki links. On a card, a small link chip shows how many documents mention it — click it to open the graph at that card. In the <strong>Annotations</strong> tab, matching highlights show a concept chip.</p>
+              <h3>Safe by design</h3>
+              <p>Nothing is written into your notes, cards or PDFs. Links are computed from what is currently in your workspace. Rename the card or remove the sentence and the link disappears on its own. Ordinary <kbd>[[wiki links]]</kbd> still work exactly as before.</p>
+              <p><button type="button" className="link-btn" onClick={() => go('canvas')}>Go to canvas</button></p>
+            </div>
+          )}
+
           {topic === 'backup' && (
             <div className="help-guide">
               <h3>Create a backup</h3>
@@ -155,6 +221,8 @@ export default function HelpDialog() {
             <div className="help-guide">
               <h3>AI is optional</h3>
               <p>Annotate Studio works fully without AI. If you add a provider, its API key is stored only on this computer and requests go directly from the app to that provider. Ollama, if installed, runs locally. The app does not upload your files itself.</p>
+              <h3>Study activity journal</h3>
+              <p>A local journal records study sessions, flashcard reviews and exams so the app can show your stats. It stays on this device and is never uploaded. You can view it, turn it off or clear it in Settings → Data &amp; backup → "Study activity".</p>
               <h3>Where things live</h3>
               <table className="help-location-table">
                 <tbody>

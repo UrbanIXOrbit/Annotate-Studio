@@ -1,3 +1,4 @@
+import { toast } from '@/store/toast';
 import { create } from 'zustand';
 import { loadExams, saveExams } from '@/lib/tauri-commands';
 import { createSaver } from '@/lib/persist';
@@ -50,6 +51,7 @@ export interface Exam {
 
 interface ExamStore {
   hydrated: boolean;
+  loadFailed: boolean;
   exams: Exam[];
   hydrate: () => Promise<void>;
   addExam: (exam: Exam) => void;
@@ -120,15 +122,18 @@ const saver = createSaver<Exam[]>((exams) => saveExams(exams), 400);
 
 export const useExams = create<ExamStore>((set, get) => ({
   hydrated: false,
+  loadFailed: false,
   exams: [],
   hydrate: async () => {
     if (get().hydrated) return;
     try {
       const raw = await loadExams();
       const exams = raw.map(migrateExam).filter((e): e is Exam => e !== null);
-      set({ exams, hydrated: true });
-    } catch {
-      set({ hydrated: true });
+      set({ exams, hydrated: true, loadFailed: false });
+    } catch (error) {
+      toast.error('Exams could not be read', 'Changes will not be saved until restart. A copy of the unreadable file was kept.');
+      console.warn('Exams load failed:', error);
+      set({ hydrated: true, loadFailed: true });
     }
   },
   addExam: (exam) => set((state) => ({ exams: [exam, ...state.exams] })),
@@ -155,6 +160,6 @@ export const useExams = create<ExamStore>((set, get) => ({
 }));
 
 useExams.subscribe((state, previous) => {
-  if (!state.hydrated || !previous.hydrated || state.exams === previous.exams) return;
+  if (!state.hydrated || !previous.hydrated || state.loadFailed || state.exams === previous.exams) return;
   saver.schedule(state.exams);
 });

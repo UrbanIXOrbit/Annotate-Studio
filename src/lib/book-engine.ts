@@ -11,12 +11,6 @@ import type { FoliateBook, FoliateView } from 'foliate-js/view.js';
 
 export const BOOK_EXTENSIONS = ['epub', 'mobi', 'azw3', 'azw', 'fb2', 'cbz'];
 
-export function isBookPath(path: string): boolean {
-  const index = path.lastIndexOf('.');
-  if (index < 0) return false;
-  return BOOK_EXTENSIONS.includes(path.slice(index + 1).toLowerCase());
-}
-
 let viewModule: Promise<typeof import('foliate-js/view.js')> | null = null;
 
 /** Importing registers the <foliate-view> custom element; must settle before creating one. */

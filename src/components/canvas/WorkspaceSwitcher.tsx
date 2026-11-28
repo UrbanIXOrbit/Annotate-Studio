@@ -34,7 +34,7 @@ export default function WorkspaceSwitcher() {
 
   const create = async (copyFiles = false) => {
     setOpen(false);
-    const name = await promptDialog({ title: 'New workspace', placeholder: 'e.g. Organic Chemistry', confirmLabel: 'Create' });
+    const name = await promptDialog({ title: 'New workspace', placeholder: 'e.g. Organic Chemistry', confirmLabel: 'Create', validate: (value) => value.trim().length <= 80 ? null : 'Use 80 characters or fewer.' });
     if (!name) return;
     const sourceFiles = copyFiles ? useLibrary.getState().files.map((file) => file.path) : [];
     const idBefore = useCanvas.getState().activeWorkspaceId;
@@ -59,7 +59,7 @@ export default function WorkspaceSwitcher() {
 
   const rename = async (id: string, current: string) => {
     setOpen(false);
-    const name = await promptDialog({ title: 'Rename workspace', initialValue: current, confirmLabel: 'Rename' });
+    const name = await promptDialog({ title: 'Rename workspace', initialValue: current, confirmLabel: 'Rename', validate: (value) => value.trim().length <= 80 ? null : 'Use 80 characters or fewer.' });
     if (name) useCanvas.getState().renameWorkspace(id, name);
   };
 

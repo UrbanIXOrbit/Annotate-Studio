@@ -8,6 +8,7 @@ import {
   setAudioRecordingPaused,
   startAudioRecording,
   stopAudioRecording,
+  grantExternalPath,
 } from '@/lib/tauri-commands';
 import { useLibrary } from '@/store/library';
 import { useSettings } from '@/store/settings';
@@ -38,6 +39,7 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
     try {
       const folder = await open({ directory: true, multiple: false, title: 'Choose where recordings are saved' });
       if (typeof folder !== 'string') return null;
+      await grantExternalPath(folder).catch(() => undefined);
       updateSettings({ recordingFolder: folder });
       return folder;
     } catch (reason) {

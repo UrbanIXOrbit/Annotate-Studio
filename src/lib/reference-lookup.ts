@@ -301,9 +301,6 @@ let contactEmail = '';
 export function setReferenceContactEmail(email: string): void {
   contactEmail = email.trim();
 }
-export function getReferenceContactEmail(): string {
-  return contactEmail;
-}
 const mailto = () => contactEmail || undefined;
 const doiPath = (d: string) => d.split('/').map(encodeURIComponent).join('/');
 

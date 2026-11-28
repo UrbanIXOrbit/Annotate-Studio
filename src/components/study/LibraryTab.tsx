@@ -2,6 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
   BookOpen,
   BookOpenCheck,
   BookText,
@@ -143,6 +144,7 @@ export default function LibraryTab() {
   const allWorkspaces = useWorkspaceScopes((state) => state.allWorkspaces);
   const allScopes = useWorkspaceScopes((state) => state.scopes);
   const loading = useLibrary((state) => state.loading);
+  const libraryError = useLibrary((state) => state.error);
   const refresh = useLibrary((state) => state.refresh);
   const activeWorkspaceId = useCanvas((state) => state.activeWorkspaceId);
   const activeScope = useWorkspaceScopes((state) => state.scopes[activeWorkspaceId]);
@@ -565,7 +567,18 @@ export default function LibraryTab() {
         </div>
       )}
 
-      {visible.length === 0 ? (
+      {libraryError ? (
+        <div className="empty-state">
+          <AlertTriangle size={40} strokeWidth={1.4} />
+          <h2>Library could not be loaded</h2>
+          <p>{libraryError}</p>
+          <div className="empty-actions">
+            <button type="button" className="btn btn-primary" onClick={() => void refresh()}>
+              <RefreshCw size={15} /> Try again
+            </button>
+          </div>
+        </div>
+      ) : visible.length === 0 ? (
         <div className="empty-state">
           <FolderOpen size={40} strokeWidth={1.4} />
           <h2>{filtersActive || activeCollection ? 'No matching files' : 'Your library is empty'}</h2>

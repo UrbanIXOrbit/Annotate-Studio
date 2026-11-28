@@ -10150,6 +10150,11 @@ input[type='checkbox'] {
   stroke-dasharray: 5 4;
 }
 
+.graph-edge-auto {
+  stroke: color-mix(in srgb, var(--accent) 55%, transparent);
+  stroke-dasharray: 2 5;
+}
+
 .graph-edge-active {
   stroke: var(--primary);
   stroke-width: 2;
@@ -11525,4 +11530,1355 @@ input[type='checkbox'] {
 
 .workspace-list-archived {
   max-height: 200px;
+}
+
+/* ───────── Document focus mode ─────────
+ * An in-app full-viewport view for PDFs and books. The native macOS title bar
+ * and menu stay visible; only the canvas chrome is hidden. */
+.app.focus-mode .sidebar,
+.app.focus-mode .chat-panel,
+.app.focus-mode .chat-dock,
+.app.focus-mode .chat-floating,
+.app.focus-mode .canvas-toolbar,
+.app.focus-mode .activity-panel,
+.app.focus-mode .arrange-panel,
+.app.focus-mode .selection-toolbar,
+.app.focus-mode [data-canvas-ui],
+.app.focus-mode .canvas-locked {
+  display: none !important;
+}
+
+/* A fixed child is positioned against a transformed ancestor; neutralise the
+ * world transform while focused so the document fills the viewport. */
+.app.focus-mode .canvas-world {
+  transform: none !important;
+}
+
+.app.focus-mode .cw:not(.cw-focused) {
+  display: none !important;
+}
+
+.cw-focused {
+  position: fixed !important;
+  left: 0 !important;
+  top: 0 !important;
+  width: 100vw !important;
+  height: 100vh !important;
+  transform: none !important;
+  z-index: 1400;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+}
+
+.cw-focused .cw-titlebar {
+  display: none;
+}
+
+.cw-focused .pdf-toolbar {
+  opacity: 0.4;
+  transition: opacity 0.2s ease;
+}
+
+.cw-focused:hover .pdf-toolbar,
+.cw-focused:focus-within .pdf-toolbar {
+  opacity: 1;
+}
+
+.cw-focus-exit {
+  position: fixed;
+  top: 12px;
+  right: 12px;
+  z-index: 1500;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  font-size: 12px;
+  box-shadow: var(--shadow-md);
+  cursor: pointer;
+}
+
+.cw-focus-exit:hover {
+  color: var(--text-primary);
+  border-color: var(--border-strong);
+}
+
+.cw-focus-exit kbd {
+  padding: 1px 4px;
+  border-radius: var(--radius-xs);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+/* Keyboard focus for canvas windows (Tab to reach, arrows to move,
+ * Ctrl/Cmd+arrows to resize, Enter to focus). */
+.cw:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.activity-viewer {
+  margin-top: 10px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+  max-height: 260px;
+  overflow-y: auto;
+}
+
+.activity-viewer ul {
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.activity-viewer li {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 5px 0;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+}
+
+.activity-viewer li small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+/* ───────── Mind-map nodes ───────── */
+.card-body.mindmap-node {
+  align-items: center;
+  justify-content: flex-start;
+  padding: 18px 12px 10px;
+  gap: 8px;
+}
+
+.mindmap-label {
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-primary);
+  font-size: 15px;
+  font-weight: 650;
+  line-height: 1.3;
+  text-align: center;
+  outline: none;
+}
+
+.mindmap-label:hover,
+.mindmap-label:focus-visible {
+  border-color: var(--border);
+  background: var(--bg-elevated);
+}
+
+.mindmap-label:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.mindmap-detail {
+  width: 100%;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.mindmap-note {
+  width: 100%;
+  min-height: 36px;
+  resize: vertical;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  text-align: center;
+  outline: none;
+}
+
+.mindmap-collapse {
+  position: absolute;
+  right: 6px;
+  top: 6px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.mindmap-collapse:hover {
+  color: var(--text-primary);
+}
+
+.mindmap-collapse.collapsed {
+  border-color: var(--primary-border);
+  background: var(--primary-soft);
+  color: var(--primary);
+  gap: 3px;
+  width: auto;
+  padding: 0 5px;
+}
+
+.mindmap-hidden-count {
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.cw-mindmap-drop {
+  outline: 2px dashed var(--primary);
+  outline-offset: 3px;
+  background-color: color-mix(in srgb, var(--primary) 8%, transparent);
+}
+
+/* Mind-map outline editor, docked over the canvas. */
+.mindmap-outline-panel {
+  position: absolute;
+  top: 54px;
+  right: 12px;
+  bottom: 20px;
+  width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+  z-index: 900;
+}
+
+.outline-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.outline-hint {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.outline-levels {
+  display: flex;
+  gap: 14px;
+  padding-left: 14px;
+  color: var(--text-muted);
+  font-size: 9px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  user-select: none;
+}
+
+.outline-levels span {
+  width: 12px;
+  text-align: center;
+  border-left: 1px solid var(--border);
+}
+
+.outline-editor {
+  flex: 1;
+  min-height: 160px;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 12px;
+  line-height: 1.7;
+  resize: none;
+  outline: none;
+  white-space: pre;
+  overflow: auto;
+  background-image: repeating-linear-gradient(
+    to right,
+    transparent 0,
+    transparent 13px,
+    color-mix(in srgb, var(--border) 70%, transparent) 13px,
+    color-mix(in srgb, var(--border) 70%, transparent) 14px
+  );
+  background-attachment: local;
+}
+
+.outline-editor:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.outline-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* Automatic concept links shown on cards and annotations. */
+.card-links-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.card-links-chip:hover {
+  color: var(--primary);
+  border-color: var(--primary-border);
+}
+
+.anno-concepts {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  color: var(--text-muted);
+}
+
+.anno-concept {
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+  color: var(--text-secondary);
+  font-size: 10px;
+}
+
+/* Board (sub-canvas) switcher and board links. */
+.board-switcher {
+  max-width: 190px;
+}
+
+.board-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.board-link-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  height: 100%;
+  padding: 16px;
+  text-align: center;
+}
+
+.board-link-icon {
+  display: grid;
+  place-items: center;
+  width: 42px;
+  height: 42px;
+  border-radius: var(--radius-md);
+  background: var(--primary-soft);
+  color: var(--primary);
+}
+
+.board-link-body strong {
+  font-size: 14px;
+}
+
+.board-link-body .muted {
+  font-size: 11px;
+}
+
+.board-link-preview {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+}
+
+.board-back {
+  margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 2px 6px;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.board-back:hover {
+  background: var(--bg-elevated);
+}
+
+.menu-note {
+  padding: 4px 10px 8px;
+  color: var(--text-muted);
+  font-size: 11px;
+}
+
+
+.card-table-wrap {
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.card-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12.5px;
+}
+
+.card-table th,
+.card-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  text-align: left;
+  white-space: nowrap;
+}
+
+.card-table th {
+  color: var(--text-secondary);
+  font-weight: 600;
+  background: var(--bg-elevated);
+}
+
+.card-table-title {
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  cursor: pointer;
+}
+
+.card-table-title:hover {
+  color: var(--primary);
+}
+
+.card-prop-input,
+.card-prop-select {
+  width: 140px;
+  padding: 4px 6px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-primary);
+  font: inherit;
+  outline: none;
+}
+
+.card-prop-input:hover,
+.card-prop-select:hover,
+.card-prop-input:focus,
+.card-prop-select:focus {
+  border-color: var(--border);
+  background: var(--bg-surface);
+}
+
+.card-kanban {
+  display: flex;
+  gap: 12px;
+  overflow-x: auto;
+  padding-bottom: 12px;
+}
+
+.card-kanban-col {
+  flex: 0 0 260px;
+  min-height: 200px;
+  padding: 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.card-kanban-drop {
+  border-color: var(--primary);
+}
+
+.card-kanban-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.card-kanban-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+}
+
+.card-kanban-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 8px;
+  margin-bottom: 6px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  font-size: 12px;
+  cursor: grab;
+}
+
+.card-properties {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 12px;
+  border-top: 1px solid var(--border);
+}
+
+.card-props-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.card-prop-star {
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font-size: 16px;
+  cursor: pointer;
+}
+
+.card-prop-star.active {
+  color: var(--warning);
+}
+
+.card-props-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.card-prop-line {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11.5px;
+  color: var(--text-secondary);
+}
+
+.card-prop-line .card-prop-input,
+.card-prop-line .card-prop-select {
+  width: 55%;
+}
+
+.prop-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.prop-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.prop-row .input,
+.prop-row .select {
+  flex: 1;
+  min-width: 0;
+}
+
+.card-props-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.card-prop-add,
+.card-prop-edit {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.card-prop-name {
+  border: none;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.card-prop-name:hover {
+  color: var(--primary);
+}
+
+.card-prop-type {
+  color: var(--text-muted);
+  font-size: 9px;
+}
+
+
+
+/* Card window: clearer structure */
+
+.card-star {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  flex-shrink: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.card-star:hover {
+  background: var(--bg-elevated);
+  color: var(--warning);
+}
+
+.card-star.active {
+  color: var(--warning);
+}
+
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  padding: 0 14px 6px;
+}
+
+.card-tag {
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 10.5px;
+}
+
+.card-section {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 0 12px;
+}
+
+.card-section-label {
+  margin-bottom: 4px;
+  color: var(--text-muted);
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.card-body .card-quote {
+  margin: 0 0 8px;
+  max-height: none;
+}
+
+.card-note-section {
+  flex: 1;
+  min-height: 60px;
+}
+
+.card-note-section .card-note {
+  padding: 4px 2px 8px;
+}
+
+.card-footer-right {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.mindmap-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 10px 0;
+}
+
+.mindmap-node .mindmap-label {
+  padding: 4px 8px;
+  font-size: 15px;
+}
+
+.mindmap-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 6px;
+  min-height: 28px;
+  padding: 4px 10px;
+}
+
+.mindmap-foot .mindmap-collapse {
+  position: static;
+}
+
+.cw-mindmap .cw-title {
+  display: none;
+}
+
+.mindmap-add-note {
+  align-self: flex-start;
+  margin: 2px 12px;
+  padding: 2px 0;
+  border: none;
+  background: none;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.mindmap-add-note:hover {
+  color: var(--primary);
+}
+
+/* Card Library — reworked layout. */
+.card-library-page {
+  max-width: 1320px;
+}
+
+.card-library-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 16px;
+}
+
+.card-library-heading {
+  min-width: 0;
+}
+
+.card-library-heading h2 {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 680;
+}
+
+.card-library-heading p {
+  margin: 0;
+  font-size: 12.5px;
+}
+
+.card-library-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.card-library-toolbar .search-field .input,
+.card-library-toolbar .select,
+.card-library-toolbar .btn {
+  height: 34px;
+}
+
+.card-library-toolbar .search-field {
+  flex: 1 1 220px;
+  max-width: 320px;
+  align-self: center;
+}
+
+.lib-toolbar-field {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  height: 34px;
+}
+
+.lib-toolbar-field > span {
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.lib-toolbar-field .select {
+  min-width: 140px;
+}
+
+.lib-star-filter {
+  align-self: center;
+  color: var(--text-secondary);
+}
+
+.lib-star-filter[aria-pressed='true'] {
+  color: var(--warning);
+}
+
+.lib-toolbar-spacer {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.card-library-stats {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 12px 2px 4px;
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.card-library-stats strong {
+  color: var(--text-primary);
+  font-weight: 650;
+}
+
+.card-library-stats .muted {
+  margin-left: auto;
+}
+
+/* Card tiles: every text child is truncation-safe. */
+.lib-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 270px), 1fr));
+  gap: 14px;
+  align-items: start;
+}
+
+.lib-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 148px;
+  padding: 14px 14px 12px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  overflow: hidden;
+  transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+}
+
+.lib-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--card-accent, #ffcd45);
+}
+
+.lib-card:hover {
+  border-color: var(--border-strong);
+  box-shadow: var(--shadow-md);
+  transform: translateY(-1px);
+}
+
+.lib-card:focus-within {
+  border-color: var(--primary);
+}
+
+.lib-card-starred {
+  background: color-mix(in srgb, var(--warning) 5%, var(--bg-card));
+}
+
+.lib-card-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lib-card-title {
+  flex: 1;
+  min-width: 0;
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 650;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lib-card-title:hover {
+  color: var(--primary);
+}
+
+.lib-card-menu {
+  flex-shrink: 0;
+  opacity: 0.65;
+}
+
+.lib-card:hover .lib-card-menu,
+.lib-card-menu:focus-visible {
+  opacity: 1;
+}
+
+.lib-card-text {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  line-clamp: 3;
+  min-width: 0;
+  margin: 8px 0 12px;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.lib-card-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  margin-top: auto;
+}
+
+.lib-card-source {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.lib-card-source svg {
+  flex-shrink: 0;
+}
+
+.lib-card-source span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-card-star {
+  flex-shrink: 0;
+  margin-left: auto;
+  color: var(--warning);
+}
+
+.lib-card-tags {
+  display: flex;
+  gap: 5px;
+  min-width: 0;
+  margin-top: 8px;
+  overflow: hidden;
+}
+
+.lib-card-tag {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 120px;
+  padding: 2px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Kanban board. */
+.lib-kanban {
+  display: flex;
+  align-items: stretch;
+  gap: 14px;
+  min-width: 0;
+  padding-bottom: 12px;
+  overflow-x: auto;
+}
+
+.lib-kanban-col {
+  display: flex;
+  flex-direction: column;
+  flex: 0 0 288px;
+  min-width: 0;
+  max-height: 70vh;
+  padding: 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+}
+
+.lib-kanban-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  padding: 2px 4px 10px;
+  font-size: 12px;
+}
+
+.lib-kanban-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.lib-kanban-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.lib-kanban-count {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-card);
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.lib-kanban-items {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+.lib-kanban-items .lib-card {
+  min-height: 0;
+}
+
+/* Card selection (grid, kanban and groups). */
+.lib-card-check,
+.lib-kanban-check {
+  position: relative;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 16px;
+  height: 16px;
+  cursor: pointer;
+}
+
+.lib-card-check input,
+.lib-kanban-check input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  opacity: 0;
+  cursor: pointer;
+}
+
+.lib-card-check svg,
+.lib-kanban-check svg {
+  width: 14px;
+  height: 14px;
+  padding: 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-surface);
+  color: transparent;
+}
+
+.lib-card-check input:checked + svg,
+.lib-kanban-check input:checked + svg {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #fff;
+}
+
+.lib-card-check input:focus-visible + svg,
+.lib-kanban-check input:focus-visible + svg {
+  outline: 2px solid color-mix(in srgb, var(--primary) 45%, transparent);
+  outline-offset: 1px;
+}
+
+.lib-card-selected {
+  border-color: var(--primary) !important;
+  box-shadow: 0 0 0 1px var(--primary);
+}
+
+.lib-selection-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-top: 12px;
+  padding: 10px 14px;
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-md);
+  background: color-mix(in srgb, var(--primary) 6%, var(--bg-card));
+}
+
+.lib-selection-bar > strong {
+  margin-right: 4px;
+  font-size: 12.5px;
+}
+
+.lib-add-to {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.lib-filter-chip {
+  color: var(--primary);
+}
+
+/* Kanban: even spacing and aligned column headers. */
+.lib-kanban {
+  align-items: flex-start;
+}
+
+.lib-kanban-col {
+  max-height: none;
+}
+
+.lib-kanban-head {
+  min-height: 30px;
+  margin-bottom: 10px;
+  padding: 2px 6px 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lib-kanban-check {
+  width: 15px;
+  height: 15px;
+  margin-right: 1px;
+}
+
+.lib-kanban-dot {
+  width: 9px;
+  height: 9px;
+}
+
+.lib-kanban-count {
+  min-width: 24px;
+  text-align: center;
+}
+
+.lib-kanban-items {
+  gap: 10px;
+  overflow: visible;
+}
+
+.lib-kanban-items .lib-card {
+  margin: 0;
+  padding-top: 12px;
+  padding-bottom: 10px;
+}
+
+.lib-kanban-none .lib-kanban-dot {
+  background: var(--text-muted);
+}
+
+/* Groups layout: one section per canvas group. */
+.lib-hint {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
+  background: var(--bg-elevated);
+  color: var(--text-secondary);
+  font-size: 12.5px;
+}
+
+.lib-group-sections {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.lib-group-section {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+}
+
+.lib-group-ungrouped {
+  --group-color: var(--text-muted);
+  border-style: dashed;
+}
+
+.lib-group-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  min-width: 0;
+  margin-bottom: 14px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--border);
+}
+
+.lib-group-dot {
+  flex-shrink: 0;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--group-color, var(--primary));
+}
+
+.lib-group-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 13px;
+}
+
+.lib-group-rename {
+  width: 220px;
+}
+
+.lib-group-count {
+  flex-shrink: 0;
+  min-width: 24px;
+  padding: 1px 7px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 10px;
+  text-align: center;
+}
+
+.lib-group-actions {
+  display: flex;
+  gap: 4px;
+  margin-left: auto;
+}
+
+.lib-group-empty {
+  padding: 6px 2px;
+  font-size: 12px;
+}
+
+.card-library-toolbar .search-field {
+  flex: 1 1 200px;
+  max-width: 240px;
+}
+
+.lib-toolbar-field .select {
+  min-width: 120px;
+}
+
+/* Accessibility: 24x24 minimum hit area for card selection controls. */
+.lib-card-check,
+.lib-kanban-check {
+  width: 24px;
+  height: 24px;
+}
+
+.lib-kanban-check {
+  margin-right: -2px;
+}
+
+.card-prop-wide {
+  flex: 1 1 100%;
+}
+
+.lib-kanban-items > div {
+  min-width: 0;
+}
+
+.lib-kanban .lib-card[draggable='true'] {
+  cursor: grab;
+}
+
+.lib-kanban .lib-card[draggable='true']:active {
+  cursor: grabbing;
+}
+
+.card-library-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.card-library-history {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-elevated);
+}
+
+.lib-selection-bar .btn,
+.lib-selection-bar .select {
+  height: 34px;
+}
+
+.lib-selection-bar .lib-add-to {
+  height: 34px;
+}
+
+.edit-card-colors {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.edit-card-source {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.edit-card-source > strong,
+.edit-card-source > .muted {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
 }
