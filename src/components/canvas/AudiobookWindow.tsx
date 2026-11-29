@@ -5,6 +5,7 @@ import { AlertTriangle, Headphones, Loader2, SkipBack, SkipForward, StickyNote }
 import { activeWorkspace, useCanvas, type AudioTrack } from '@/store/canvas';
 import { readExternalFileBytes, readFileBytes } from '@/lib/tauri-commands';
 import { captureMediaMoment } from '@/lib/media-capture';
+import { useMediaSeek } from '@/store/media-seek';
 
 function AudiobookWindow({ resourceId }: { resourceId: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === resourceId));
@@ -14,6 +15,17 @@ function AudiobookWindow({ resourceId }: { resourceId: string }) {
   const [error, setError] = useState<string | null>(null);
   const [activeHref, setActiveHref] = useState<string | null>(null);
   const [trackUrls, setTrackUrls] = useState<string[]>([]);
+  const seekPath = useMediaSeek((state) => state.path);
+  const seekSeconds = useMediaSeek((state) => state.seconds);
+  const seekRevision = useMediaSeek((state) => state.revision);
+
+  useEffect(() => {
+    if (!seekPath || seekPath !== resource?.filePath) return;
+    const media = audioHostRef.current?.querySelector('audio, video') as HTMLMediaElement | null;
+    if (!media) return;
+    media.currentTime = seekSeconds;
+    void media.play().catch(() => undefined);
+  }, [seekRevision, seekPath, seekSeconds, resource?.filePath]);
 
   useEffect(() => {
     if (!resource?.filePath) return;

@@ -266,10 +266,26 @@ export default function Minimap() {
         className="minimap-surface"
         style={{ width: WIDTH, height: HEIGHT }}
         tabIndex={0}
-        role="application"
-        aria-label="Minimap. Scroll to zoom the map, drag to move the view, click a window to focus it, double-click the background to reset."
+        role="region"
+        aria-label="Minimap. Arrow keys pan the view, plus and minus zoom the map, Home fits it, and Enter focuses a window."
         onKeyDown={(event) => {
           const key = event.key.toLowerCase();
+          if (key === 'home') {
+            event.preventDefault();
+            transformRef.current = MAP_FIT;
+            setMapTransform(MAP_FIT);
+            return;
+          }
+          if (key === '+' || key === '=') {
+            event.preventDefault();
+            setMapTransform((current) => clampTransform({ ...current, z: current.z * 1.2 }));
+            return;
+          }
+          if (key === '-') {
+            event.preventDefault();
+            setMapTransform((current) => clampTransform({ ...current, z: current.z / 1.2 }));
+            return;
+          }
           if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) return;
           event.preventDefault();
           event.stopPropagation();
@@ -351,6 +367,15 @@ export default function Minimap() {
                 )}
                 style={project(resource)}
                 title={resource.title}
+                role="button"
+                tabIndex={0}
+                aria-label={`Focus ${resource.title}`}
+                onKeyDown={(event) => {
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    useCanvas.getState().focusResource(resource.id);
+                  }
+                }}
                 onPointerDown={(event) => {
                   if (event.button !== 0 || useCanvas.getState().locked) return;
                   event.stopPropagation();

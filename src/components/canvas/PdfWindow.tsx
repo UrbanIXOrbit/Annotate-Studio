@@ -1633,7 +1633,7 @@ function PdfWorkspace({
           </select>
         )}
         <div className="pdf-toolbar-spacer" />
-        <span className={cn('save-state', `save-state-${saveState}`)}>
+        <span aria-live="polite" className={cn('save-state', `save-state-${saveState}`)}>
           {saveState === 'pending' || saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved' : saveState === 'error' ? 'Not saved' : saveState === 'conflict' ? 'Conflict' : ''}
         </span>
         <button type="button" className="tool-btn" onClick={() => void exportCopy()} title="Export a copy" aria-label="Export a copy">

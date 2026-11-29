@@ -229,7 +229,7 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
           />
         ))}
       </div>
-      <div className="recorder-status-row"><span className={status === 'recording' ? 'recorder-live' : ''}>{status === 'recording' ? 'Recording' : status === 'paused' ? 'Paused' : status === 'saving' ? 'Saving' : status === 'starting' ? 'Starting' : 'Ready'}</span><time dateTime={`PT${totalSeconds}S`}>{time}</time></div>
+      <div className="recorder-status-row" aria-live="polite"><span className={status === 'recording' ? 'recorder-live' : ''}>{status === 'recording' ? 'Recording' : status === 'paused' ? 'Paused' : status === 'saving' ? 'Saving' : status === 'starting' ? 'Starting' : 'Ready'}</span><time dateTime={`PT${totalSeconds}S`}>{time}</time></div>
       {error && <p className="recorder-error">{error}</p>}
       {savedPath && (
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void attachSaved()}>

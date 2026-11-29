@@ -9,6 +9,7 @@ import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import EditCardDialog from './EditCardDialog';
 import { useCardLibrary, type LibraryGroupKind } from '@/store/card-library';
 import { confirmDialog } from '@/store/dialogs';
+import type { CardTemplate } from '@/lib/canvas-extras';
 import { normalizePropertyValue, type CardProperty } from '@/lib/card-properties';
 import { uid, isEditableTarget, isModalOpen } from '@/lib/utils';
 import { toast } from '@/store/toast';
@@ -119,6 +120,7 @@ export default function CardLibraryTab() {
   const workspaceName = useCanvas((state) => activeWorkspace(state).name);
   const resources = useCanvas((state) => activeWorkspace(state).resources);
   const groups = useCanvas((state) => activeWorkspace(state).groups);
+  const templates = useCanvas((state) => state.templates);
   const canUndo = useCanvas((state) => state.past.length > 0);
   const canRedo = useCanvas((state) => state.future.length > 0);
   const cards = useMemo(() => resources.filter((r) => r.type === 'card'), [resources]);
@@ -406,6 +408,33 @@ export default function CardLibraryTab() {
         {groupFilter && (
           <button type="button" className="btn btn-secondary lib-filter-chip" onClick={() => useCardLibrary.getState().setGroupFilter(null)} title="Clear group filter">
             <Users size={12} /> {groups.find((g) => g.id === groupFilter)?.title ?? 'Group'} <span aria-hidden="true">✕</span>
+          </button>
+        )}
+        {mode === 'cards' && templates.filter((item) => item.kind === 'card').length > 0 && (
+          <button
+            type="button"
+            className="btn btn-ghost"
+            onClick={(event) => openContextMenu(event, templates.filter((item): item is CardTemplate => item.kind === 'card').map((template) => ({
+              label: template.name,
+              icon: <LayoutGrid size={13} />,
+              onSelect: () => {
+                const canvas = useCanvas.getState();
+                canvas.addCard({
+                  title: template.title || template.name,
+                  content: template.content,
+                  note: template.note,
+                  color: template.color,
+                });
+                const created = activeWorkspace(useCanvas.getState()).resources.at(-1);
+                if (created) useCanvas.getState().applyCardEdits(created.id, {
+                  tags: template.tags,
+                  cardProps: template.cardProps as CardProperty[],
+                });
+              },
+            })))}
+            title="Create a card from a saved template"
+          >
+            New from template…
           </button>
         )}
         <button

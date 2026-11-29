@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, LayoutDashboard, Pencil, Plus, Trash2 } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, Download, History, LayoutDashboard, Pencil, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { activeWorkspace, useCanvas, type Board } from '@/store/canvas';
 import { promptDialog, confirmDialog } from '@/store/dialogs';
 import { openContextMenu } from '@/components/ui/ContextMenu';
 import { boardBacklinks, linkedBoards } from '@/lib/board-links';
+import type { BoardSnapshot, CanvasTemplate } from '@/lib/canvas-extras';
 
 const NO_BOARDS: Board[] = [];
 import { cn } from '@/lib/utils';
@@ -67,6 +68,83 @@ export default function BoardSwitcher() {
       danger: true,
     });
     if (ok) useCanvas.getState().deleteBoard(id);
+  };
+
+  const snapshots = useCanvas((state) => state.snapshots);
+  const templates = useCanvas((state) => state.templates);
+  const trash = useCanvas((state) => state.trash);
+
+  const saveSnapshot = async () => {
+    setOpen(false);
+    const name = await promptDialog({ title: 'Save canvas snapshot', placeholder: 'e.g. Before reorganisation', confirmLabel: 'Save' });
+    if (name) useCanvas.getState().saveSnapshot(name);
+  };
+
+  const saveTemplate = async () => {
+    setOpen(false);
+    const name = await promptDialog({ title: 'Save canvas as template', placeholder: 'e.g. Reading map', confirmLabel: 'Save' });
+    if (!name) return;
+    const state = useCanvas.getState();
+    const workspace = activeWorkspace(state);
+    const template: CanvasTemplate = {
+      id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      kind: 'board',
+      name,
+      resources: workspace.resources,
+      connectors: workspace.connectors,
+      groups: workspace.groups,
+    };
+    state.saveTemplate(template);
+  };
+
+  const newFromTemplate = (template: CanvasTemplate) => {
+    const state = useCanvas.getState();
+    if (template.kind !== 'board') return;
+    const name = `${template.name} copy`;
+    const id = state.createBoard(name);
+    const list = state.boards[state.activeWorkspaceId] ?? [];
+    const board = list.find((item) => item.id === id);
+    if (!board) return;
+    state.replaceBoardContent(id, template.resources as never, template.connectors as never, template.groups as never);
+    setOpen(false);
+  };
+
+  const exportBoard = async () => {
+    setOpen(false);
+    const state = useCanvas.getState();
+    const workspace = activeWorkspace(state);
+    const board = (state.boards[state.activeWorkspaceId] ?? []).find((item) => item.id === state.activeBoardId);
+    if (!board) return;
+    try {
+      const { save } = await import('@tauri-apps/plugin-dialog');
+      const { writeTextFile } = await import('@tauri-apps/plugin-fs');
+      const path = await save({ defaultPath: `${board.name.replace(/[^a-z0-9-_ ]/gi, '') || 'canvas'}.json` });
+      if (!path) return;
+      await writeTextFile(path, JSON.stringify({ version: 1, ...board }, null, 2));
+    } catch (reason) {
+      console.warn('Could not export canvas', reason);
+    }
+  };
+
+  const importBoard = async () => {
+    setOpen(false);
+    try {
+      const { open: pick } = await import('@tauri-apps/plugin-dialog');
+      const { readTextFile } = await import('@tauri-apps/plugin-fs');
+      const path = await pick({ multiple: false, filters: [{ name: 'Canvas JSON', extensions: ['json'] }] });
+      if (!path) return;
+      const data = JSON.parse(await readTextFile(path)) as Record<string, unknown>;
+      const name = typeof data.name === 'string' ? data.name : 'Imported canvas';
+      const id = useCanvas.getState().createBoard(name);
+      useCanvas.getState().replaceBoardContent(
+        id,
+        (Array.isArray(data.resources) ? data.resources : []) as never,
+        (Array.isArray(data.connectors) ? data.connectors : []) as never,
+        (Array.isArray(data.groups) ? data.groups : []) as never,
+      );
+    } catch (reason) {
+      console.warn('Could not import canvas', reason);
+    }
   };
 
   const addLink = (workspaceId: string, boardId: string, title: string) => {
@@ -132,6 +210,65 @@ export default function BoardSwitcher() {
           <button type="button" className="menu-item" onClick={() => void create()}>
             <span className="menu-item-icon"><Plus size={13} /></span>
             <span className="menu-item-label">New canvas</span>
+          </button>
+          <div className="menu-separator" />
+          <button type="button" className="menu-item" onClick={() => void saveSnapshot()}>
+            <span className="menu-item-icon"><History size={13} /></span>
+            <span className="menu-item-label">Save snapshot…</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            disabled={snapshots.filter((item) => item.workspaceId === activeWorkspaceId).length === 0}
+            onClick={(event) => {
+              const entries = snapshots.filter((item) => item.workspaceId === activeWorkspaceId);
+              openContextMenu(event, entries.map((item: BoardSnapshot) => ({
+                label: `${item.name} · ${new Date(item.at).toLocaleString()}`,
+                icon: <RotateCcw size={13} />,
+                onSelect: () => useCanvas.getState().restoreSnapshot(item.id),
+              })));
+            }}
+          >
+            <span className="menu-item-icon"><RotateCcw size={13} /></span>
+            <span className="menu-item-label">Restore snapshot…</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => void saveTemplate()}>
+            <span className="menu-item-icon"><LayoutDashboard size={13} /></span>
+            <span className="menu-item-label">Save as template…</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            disabled={!templates.some((item) => item.kind === 'board')}
+            onClick={(event) => openContextMenu(event, templates.filter((item) => item.kind === 'board').map((item) => ({
+              label: item.name,
+              icon: <LayoutDashboard size={13} />,
+              onSelect: () => newFromTemplate(item),
+            })))}
+          >
+            <span className="menu-item-icon"><Plus size={13} /></span>
+            <span className="menu-item-label">New from template…</span>
+          </button>
+          <button
+            type="button"
+            className="menu-item"
+            disabled={trash.length === 0}
+            onClick={(event) => openContextMenu(event, trash.map((item) => ({
+              label: `Restore ${item.kind}: ${item.name}`,
+              icon: <RotateCcw size={13} />,
+              onSelect: () => useCanvas.getState().restoreTrash(item.id),
+            })))}
+          >
+            <span className="menu-item-icon"><RotateCcw size={13} /></span>
+            <span className="menu-item-label">Restore deleted…</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => void exportBoard()}>
+            <span className="menu-item-icon"><Download size={13} /></span>
+            <span className="menu-item-label">Export canvas (JSON)</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => void importBoard()}>
+            <span className="menu-item-icon"><Upload size={13} /></span>
+            <span className="menu-item-label">Import canvas (JSON)</span>
           </button>
           <button
             type="button"

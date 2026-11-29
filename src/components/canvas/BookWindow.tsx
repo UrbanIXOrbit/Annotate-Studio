@@ -2,7 +2,7 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { List, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Copy, MessageSquareText, BookOpenCheck, NotebookPen, StickyNote, Highlighter, PenLine, Trash2 } from 'lucide-react';
+import { List, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Copy, MessageSquareText, BookOpenCheck, NotebookPen, StickyNote, Highlighter, Palette, PenLine, Trash2 } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { Overlayer } from 'foliate-js/overlayer.js';
 import type { FoliateRelocateDetail, FoliateTocItem, FoliateView } from 'foliate-js/view.js';
@@ -132,6 +132,9 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
   const [progress, setProgress] = useState<Progress | null>(null);
   const [toc, setToc] = useState<TocEntry[]>([]);
   const [tocOpen, setTocOpen] = useState(false);
+  const [tocFilter, setTocFilter] = useState('');
+  const [fontScale, setFontScale] = useState(1);
+  const [readerTheme, setReaderTheme] = useState<'light' | 'sepia' | 'dark'>('light');
   const tocAnchor = useRef<HTMLButtonElement>(null);
   const [selection, setSelection] = useState<Selection | null>(null);
   const [notePickerOpen, setNotePickerOpen] = useState(false);
@@ -659,11 +662,29 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
           </button>
         </div>
         <div className="pdf-toolbar-spacer" />
+        <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.max(0.8, value - 0.1))} title="Smaller text" aria-label="Smaller text">A−</button>
+        <button type="button" className="tool-btn" onClick={() => setFontScale((value) => Math.min(1.6, value + 0.1))} title="Larger text" aria-label="Larger text">A+</button>
+        <button
+          type="button"
+          className="tool-btn"
+          onClick={() => setReaderTheme((value) => (value === 'light' ? 'sepia' : value === 'sepia' ? 'dark' : 'light'))}
+          title={`Reading theme: ${readerTheme}`}
+          aria-label={`Reading theme: ${readerTheme}. Click to change.`}
+        >
+          <Palette size={14} />
+        </button>
         {progress?.chapter && <span className="book-chapter">{progress.chapter}</span>}
       </div>
       <Popover anchorRef={tocAnchor} open={tocOpen} onClose={() => setTocOpen(false)} width={260} align="start">
         <div className="book-toc">
-          {toc.map((entry, i) => (
+          <input
+            className="input input-sm book-toc-filter"
+            value={tocFilter}
+            onChange={(event) => setTocFilter(event.target.value)}
+            placeholder="Filter contents…"
+            aria-label="Filter contents"
+          />
+          {toc.filter((entry) => entry.label.toLowerCase().includes(tocFilter.toLowerCase())).map((entry, i) => (
             <button
               key={`${entry.href}-${i}`}
               type="button"
@@ -686,7 +707,7 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
         onPickNote={(notePath) => void copyToNote({ path: notePath })}
         onPickNew={() => void copyToNote('new')}
       />
-      <div ref={hostRef} className="book-viewport" />
+      <div ref={hostRef} className={`book-viewport book-theme-${readerTheme}`} style={{ '--book-font-scale': fontScale } as React.CSSProperties} />
       <NoteClipPicker
         anchorRef={annotationNoteAnchor}
         open={annotationNoteOpen}

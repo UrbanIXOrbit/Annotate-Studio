@@ -10,6 +10,8 @@ import { openCardSource } from '@/lib/card-actions';
 import { grantExternalPath, isTauri, statExternalFile } from '@/lib/tauri-commands';
 import { baseName, cn, isExternalPath, stripExtension, uid } from '@/lib/utils';
 import { toast } from '@/store/toast';
+import { promptDialog } from '@/store/dialogs';
+import type { CanvasTemplate } from '@/lib/canvas-extras';
 
 const EMPTY_VALUE = { name: '', type: 'text' as PropertyType };
 
@@ -70,6 +72,24 @@ export default function EditCardDialog({ card, onClose }: { card: Resource; onCl
       isExternal: isExternalPath(selection),
     });
     toast.success('Source linked', 'Save the card to keep this change.');
+  };
+
+  const saveAsTemplate = async () => {
+    const name = await promptDialog({ title: 'Save card as template', placeholder: 'e.g. Quote card', confirmLabel: 'Save' });
+    if (!name) return;
+    const template: CanvasTemplate = {
+      id: uid(),
+      kind: 'card',
+      name,
+      title,
+      content,
+      note,
+      color,
+      tags: tags.split(',').map((tag) => tag.trim()).filter(Boolean),
+      cardProps: props as unknown[],
+    };
+    useCanvas.getState().saveTemplate(template);
+    toast.success('Card template saved', name);
   };
 
   const save = () => {
@@ -209,6 +229,7 @@ export default function EditCardDialog({ card, onClose }: { card: Resource; onCl
           </select>
           <button type="button" className="btn btn-secondary btn-sm" onClick={add} disabled={!draft.name.trim()}>Add property</button>
         </div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => void saveAsTemplate()}>Save as template…</button>
       </div>
 
       <div className="settings-card">

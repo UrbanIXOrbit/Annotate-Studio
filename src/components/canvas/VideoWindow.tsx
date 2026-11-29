@@ -7,6 +7,7 @@ import Dialog from '@/components/ui/Dialog';
 import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { allowVideoAsset, convertVideoForPlayback, isFfmpegAvailable, listVideoPlayers, openVideoWithPlayer, type VideoPlayerInfo } from '@/lib/tauri-commands';
 import { captureMediaMoment } from '@/lib/media-capture';
+import { useMediaSeek } from '@/store/media-seek';
 
 function VideoWindow({ resourceId }: { resourceId: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === resourceId));
@@ -21,6 +22,9 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
   const [selectedPlayerId, setSelectedPlayerId] = useState('system-default');
   const [loadingPlayers, setLoadingPlayers] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+  const seekPath = useMediaSeek((state) => state.path);
+  const seekSeconds = useMediaSeek((state) => state.seconds);
+  const seekRevision = useMediaSeek((state) => state.revision);
 
   useEffect(() => {
     if (!resource?.filePath) return;
@@ -42,6 +46,12 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
   }, [resource?.filePath, resource?.isExternal]);
 
   if (!resource) return null;
+
+  useEffect(() => {
+    if (!seekPath || seekPath !== resource?.filePath || !videoRef.current) return;
+    videoRef.current.currentTime = seekSeconds;
+    void videoRef.current.play().catch(() => undefined);
+  }, [seekRevision, seekPath, seekSeconds, resource?.filePath]);
 
   const onMediaError = () => {
     setSource(null);

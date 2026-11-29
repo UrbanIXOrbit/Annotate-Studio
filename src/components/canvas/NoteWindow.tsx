@@ -275,12 +275,12 @@ function NoteWindow({ resourceId, path, title }: { resourceId: string; path: str
             Retry save
           </button>
         )}
-        <span className={cn('save-state', buffer.error ? 'save-state-error' : buffer.dirty || buffer.saving ? 'save-state-pending' : 'save-state-saved')}>
+        <span aria-live="polite" className={cn('save-state', buffer.error ? 'save-state-error' : buffer.dirty || buffer.saving ? 'save-state-pending' : 'save-state-saved')}>
           {status}
         </span>
       </div>
       {!buffer.editable && (
-        <div className="note-readonly">
+        <div className="note-readonly" role="alert">
           <AlertTriangle size={13} /> This file is not UTF-8 text, so it opens read-only to keep its characters intact.
         </div>
       )}

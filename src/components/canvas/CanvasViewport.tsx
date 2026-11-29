@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
-import { FilePlus2, Film, Headphones, ImagePlus, LayoutGrid, Lock, Mic, Newspaper, NotebookPen, Sparkles, StickyNote, Unlock, Upload } from 'lucide-react';
+import { Copy, FilePlus2, Film, Headphones, ImagePlus, LayoutGrid, Lock, Mic, Newspaper, NotebookPen, Sparkles, StickyNote, Unlock, Upload } from 'lucide-react';
 import CanvasWindow from './CanvasWindow';
 import ConnectorLayer from './ConnectorLayer';
 import GroupLayer from './GroupLayer';
@@ -206,6 +206,11 @@ export default function CanvasViewport() {
       if (isEditableTarget(event.target)) return;
       const mod = event.ctrlKey || event.metaKey;
       const key = event.key.toLowerCase();
+      if (mod && key === 'd') {
+        event.preventDefault();
+        if (state.selectedIds.length > 0) state.duplicateResources(state.selectedIds);
+        return;
+      }
       const current = activeWorkspace(state);
       const frozen = isFrozen(state);
       let handled = true;
@@ -414,6 +419,13 @@ export default function CanvasViewport() {
     openContextMenu(event, [
       { label: 'New note here', icon: <NotebookPen size={13} />, shortcut: 'Double-click', onSelect: () => void createNewNote({ at: world }) },
       {
+        label: 'Duplicate selection',
+        icon: <Copy size={13} />,
+        shortcut: 'Ctrl+D',
+        disabled: state.selectedIds.length === 0,
+        onSelect: () => state.duplicateResources(state.selectedIds),
+      },
+      {
         label: 'New card here',
         icon: <StickyNote size={13} />,
         onSelect: () => {
@@ -495,10 +507,21 @@ export default function CanvasViewport() {
   const renderedResourceIds = useCanvas(
     useShallow((state) => renderableResourceIds(state, settledView, viewport)),
   );
+  const selectionAnnouncement = useCanvas((state) => {
+    const ids = state.selectedIds;
+    if (ids.length === 0) return 'Nothing selected';
+    if (ids.length === 1) {
+      return `Selected ${activeWorkspace(state).resources.find((item) => item.id === ids[0])?.title ?? 'item'}`;
+    }
+    return `${ids.length} items selected`;
+  });
 
   return (
     <div
       ref={containerRef}
+      tabIndex={0}
+      role="region"
+      aria-label="Study canvas. Arrow keys move the selection, Space pans, Control plus or minus zooms."
       className={cn('canvas-viewport', panning && 'is-panning', spaceHeld && 'is-space', locked && 'is-locked', maximized && 'has-maximized')}
       data-canvas-surface
       onPointerDownCapture={onPointerDownCapture}
@@ -532,6 +555,7 @@ export default function CanvasViewport() {
         void importBrowserFiles(files, point);
       }}
     >
+      <span className="sr-only" aria-live="polite">{selectionAnnouncement}</span>
       <div
         className="canvas-grid"
         style={{ backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.x}px ${view.y}px` }}

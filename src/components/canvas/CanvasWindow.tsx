@@ -45,7 +45,7 @@ import { baseName, copyText, cn, stripExtension, isEditableTarget } from '@/lib/
 import { setContentWindow } from '@/lib/window-keys';
 import { setLiveRect } from '@/lib/live-rects';
 import { dragWindows, linkedComponent } from '@/lib/drag-windows';
-import { LAYOUT, snapResize } from '@/lib/layout';
+import { LAYOUT, snapResize, snapToUnit } from '@/lib/layout';
 import { useAlignmentGuides } from '@/store/guides';
 import { openCardSource } from '@/lib/card-actions';
 import PdfWindow from './PdfWindow';
@@ -309,7 +309,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
     const hidden = hiddenResourceIds(workspace);
     // Only windows that are on screen are worth lining up with.
     const others = workspace.resources.filter((r) => r.id !== resource.id && !r.minimized && !r.maximized && !hidden.has(r.id));
-    const pointer = { x: start.x, y: start.y, alt: false };
+    const pointer = { x: start.x, y: start.y, alt: false, shift: false };
     const frameEl: HTMLElement = frame;
     let next = origin;
     let finished = false;
@@ -344,6 +344,14 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         next = snapped.rect;
         useAlignmentGuides.getState().set(snapped.guides);
       }
+      if (pointer.shift && !pointer.alt) {
+        next = {
+          x: snapToUnit(next.x, true),
+          y: snapToUnit(next.y, true),
+          width: snapToUnit(next.width, true),
+          height: snapToUnit(next.height, true),
+        };
+      }
       frame.style.transform = `translate(${next.x}px, ${next.y}px)`;
       frame.style.width = `${next.width}px`;
       frame.style.height = `${next.height}px`;
@@ -353,6 +361,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       pointer.x = e.clientX;
       pointer.y = e.clientY;
       pointer.alt = e.altKey;
+      pointer.shift = e.shiftKey;
       update();
     };
     const restore = () => {
@@ -708,7 +717,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       </div>
       {!resource.maximized &&
         HANDLES.map((edge) => (
-          <div key={edge} className={`cw-resize cw-resize-${edge}`} onPointerDown={(event) => startResize(event, edge)} />
+          <div key={edge} aria-hidden="true" className={`cw-resize cw-resize-${edge}`} onPointerDown={(event) => startResize(event, edge)} />
         ))}
     </div>
   );

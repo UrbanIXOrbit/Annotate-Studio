@@ -166,6 +166,7 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
   const [error, setError] = useState('');
   const [articleTitle, setArticleTitle] = useState(resource?.title ?? 'Web article');
   const [selection, setSelection] = useState<SelectionState | null>(null);
+  const [highlightsOpen, setHighlightsOpen] = useState(false);
   const [selectText, setSelectText] = useState(true);
   const [fontScale, setFontScale] = useState(1);
   const [notePickerOpen, setNotePickerOpen] = useState(false);
@@ -338,7 +339,36 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
       <div className="article-reader-scroll">
         {status === 'loading' && <div className="article-state"><LoaderCircle size={22} className="article-spinner" /><span>Fetching and preparing article…</span></div>}
         {status === 'error' && <div className="article-state article-state-error"><BookOpen size={24} /><strong>Couldn’t load this article</strong><span>{error}</span><button type="button" onClick={() => void loadArticle()}><RefreshCw size={13} /> Try again</button></div>}
-        {status === 'ready' && (
+        {articleHighlights.length > 0 && (
+        <div className="article-highlights">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHighlightsOpen((value) => !value)} aria-expanded={highlightsOpen}>
+            <Highlighter size={13} /> {articleHighlights.length} highlight{articleHighlights.length === 1 ? '' : 's'}
+          </button>
+          {highlightsOpen && (
+            <div className="article-highlight-list">
+              {articleHighlights.map((item) => (
+                <div key={item.id} className="article-highlight-item">
+                  <span>{item.text.slice(0, 220)}</span>
+                  <button
+                    type="button"
+                    className="icon-btn icon-btn-sm icon-btn-danger"
+                    title="Delete highlight"
+                    aria-label="Delete highlight"
+                    onClick={() => useCanvas.getState().updateResource(
+                      resourceId,
+                      { articleHighlights: articleHighlights.filter((entry) => entry.id !== item.id) },
+                      true,
+                    )}
+                  >
+                    ×
+                  </button>
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+      {status === 'ready' && (
           <div className="article-reading-column" style={{ fontSize: `${fontScale}em` }}>
             <div className="article-meta"><span>WEB ARTICLE</span><a href={articleUrl} target="_blank" rel="noreferrer">{articleUrl}</a></div>
             <h1>{articleTitle}</h1>

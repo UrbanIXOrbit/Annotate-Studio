@@ -108,6 +108,15 @@ export default function GroupLayer() {
             <div
               className="group-header"
               data-canvas-ui
+              tabIndex={0}
+              role="group"
+              aria-label={`Group ${group.title}, ${group.members.length} items. Press Enter to rename.`}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  setEditing(group.id);
+                }
+              }}
               onPointerDown={(event) => startDrag(event, group)}
               onDoubleClick={(event) => {
                 event.stopPropagation();
@@ -119,6 +128,7 @@ export default function GroupLayer() {
                 type="button"
                 className="group-collapse"
                 title={group.collapsed ? 'Expand group' : 'Collapse group'}
+                aria-label={group.collapsed ? `Expand group ${group.title}` : `Collapse group ${group.title}`}
                 onClick={(event) => {
                   event.stopPropagation();
                   useCanvas.getState().toggleGroupCollapsed(group.id);

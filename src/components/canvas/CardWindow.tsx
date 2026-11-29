@@ -1,11 +1,12 @@
 'use client';
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
-import { ArrowUpRight, ChevronDown, ChevronRight, Link2, Star } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, ChevronRight, Link2, Play, Star } from 'lucide-react';
 import { activeWorkspace, useCanvas, type Resource } from '@/store/canvas';
 import { getGraphModel, resourceNodeId, useGraph } from '@/store/graph';
 import { CARD_COLORS } from '@/lib/cards';
 import { openCardSource } from '@/lib/card-actions';
+import { formatMediaTime, openMediaMoment } from '@/lib/media-capture';
 import { toggleBranch } from '@/lib/mindmap-actions';
 import { descendants } from '@/lib/mindmap';
 import { cn } from '@/lib/utils';
@@ -207,6 +208,17 @@ function CardWindow({ id }: { id: string }) {
               aria-label="Show concept links"
             >
               <Link2 size={12} /> {conceptLinkCount}
+            </button>
+          )}
+          {card.mediaRef && (
+            <button
+              type="button"
+              className="card-source"
+              onClick={() => openMediaMoment(id, card.mediaRef!)}
+              title="Open the media at this moment"
+              aria-label={`Open media at ${formatMediaTime(card.mediaRef.seconds)}`}
+            >
+              <Play size={12} /> {formatMediaTime(card.mediaRef.seconds)}
             </button>
           )}
           {source && (

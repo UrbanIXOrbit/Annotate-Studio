@@ -8,6 +8,7 @@ import {
   Film,
   Grid2x2,
   Headphones,
+  Keyboard,
   ImagePlus,
   LayoutDashboard,
   ListTree,
@@ -37,8 +38,9 @@ import { createMindmap } from '@/lib/mindmap-actions';
 import { useOutlinePanel } from '@/store/outline-panel';
 import { addWebArticle, createNewNote, pickAndImport } from '@/lib/workspace-actions';
 import { cn } from '@/lib/utils';
+import { openShortcuts } from '@/lib/help';
 
-function ArrangeMenu({ disabled }: { disabled: boolean }) {
+function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const canvas = useCanvas.getState;
@@ -51,7 +53,6 @@ function ArrangeMenu({ disabled }: { disabled: boolean }) {
         ref={anchorRef}
         type="button"
         className="toolbar-btn"
-        disabled={disabled}
         onClick={() => setOpen((v) => !v)}
         title="Arrange windows" aria-label="Arrange windows"
       >
@@ -63,12 +64,12 @@ function ArrangeMenu({ disabled }: { disabled: boolean }) {
           <MenuList
             onDone={() => setOpen(false)}
             items={[
-              { label: 'Side by side', icon: <Columns3 size={13} />, onSelect: () => canvas().arrange('columns') },
-              { label: 'Stacked', icon: <Rows3 size={13} />, onSelect: () => canvas().arrange('rows') },
-              { label: 'Grid', icon: <Grid2x2 size={13} />, onSelect: () => canvas().arrange('grid') },
+              { label: 'Side by side', icon: <Columns3 size={13} />, disabled: !hasWindows, onSelect: () => canvas().arrange('columns') },
+              { label: 'Stacked', icon: <Rows3 size={13} />, disabled: !hasWindows, onSelect: () => canvas().arrange('rows') },
+              { label: 'Grid', icon: <Grid2x2 size={13} />, disabled: !hasWindows, onSelect: () => canvas().arrange('grid') },
               'separator',
-              { label: 'Fit all in view', icon: <Maximize size={13} />, shortcut: 'Shift+1', onSelect: () => canvas().fitToContent() },
-              { label: 'Minimize all', icon: <Minus size={13} />, onSelect: () => canvas().minimizeAll() },
+              { label: 'Fit all in view', icon: <Maximize size={13} />, shortcut: 'Shift+1', disabled: !hasWindows, onSelect: () => canvas().fitToContent() },
+              { label: 'Minimize all', icon: <Minus size={13} />, disabled: !hasWindows, onSelect: () => canvas().minimizeAll() },
               'separator',
               {
                 label: atPointer ? '✓ New items at pointer' : 'New items at pointer',
@@ -145,7 +146,7 @@ function CanvasToolbar() {
       </button>
       <ActivityPanel asToolbarButton />
       <div className="toolbar-divider" />
-      <ArrangeMenu disabled={!hasWindows} />
+      <ArrangeMenu hasWindows={hasWindows} />
       <button type="button" className="toolbar-btn" onClick={() => canvas().undo()} disabled={!canUndo} title="Undo layout change (Ctrl+Z)" aria-label="Undo layout change (Ctrl+Z)">
         <Undo2 size={14} />
       </button>
@@ -153,11 +154,16 @@ function CanvasToolbar() {
         <Redo2 size={14} />
       </button>
       <div className="toolbar-spacer" />
+      <button type="button" className="toolbar-btn" onClick={openShortcuts} title="Keyboard shortcuts" aria-label="Keyboard shortcuts">
+        <Keyboard size={14} />
+      </button>
       <button
         type="button"
         className={cn('toolbar-btn', locked && 'toolbar-btn-warning')}
         onClick={() => canvas().setLocked(!locked)}
         title={locked ? 'Unlock panning and zooming' : 'Lock panning and zooming'}
+        aria-label={locked ? 'Unlock panning and zooming' : 'Lock panning and zooming'}
+        aria-pressed={locked}
       >
         {locked ? <Lock size={14} /> : <Unlock size={14} />}
       </button>

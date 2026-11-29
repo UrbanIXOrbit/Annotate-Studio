@@ -1,6 +1,6 @@
 'use client';
 
-import React from 'react';
+import React, { useState } from 'react';
 import { ArrowLeftRight, ArrowRight, Trash2, Type, X } from 'lucide-react';
 import { activeWorkspace, hiddenResourceIds, useActiveWorkspace, useCanvas, type Resource } from '@/store/canvas';
 import { useConnectUi } from '@/store/connect';
@@ -91,6 +91,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
   const arrowSize = Math.min(34, Math.max(9, 11 / zoom));
   const handleSize = Math.min(40, Math.max(12, 14 / zoom));
   const uiScale = Math.min(3, 1 / zoom);
+  const [keyboardStart, setKeyboardStart] = useState<{ fromId: string; fromSide: Side } | null>(null);
 
   const startConnect = (event: React.PointerEvent, fromId: string, fromSide: Side) => {
     if (event.button !== 0) return;
@@ -213,6 +214,8 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
     }
   }
 
+  const nameOf = (id: string) => workspace.resources.find((resource) => resource.id === id)?.title ?? id;
+
   return (
     <>
       <div className="connector-layer" aria-hidden={rendered.length === 0 ? true : undefined}>
@@ -225,6 +228,18 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
                   className="connector-hit"
                   d={geometry.d}
                   data-canvas-ui
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`Connector from ${nameOf(connector.from)} to ${nameOf(connector.to)}. Press Enter to select, Delete to remove.`}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      useCanvas.getState().selectConnector(connector.id);
+                    } else if (event.key === 'Delete' || event.key === 'Backspace') {
+                      event.preventDefault();
+                      useCanvas.getState().removeConnector(connector.id);
+                    }
+                  }}
                   onPointerDown={(event) => {
                     if (event.button !== 0) return;
                     event.stopPropagation();
@@ -294,8 +309,38 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
                 className={isTarget ? 'connector-handle connector-handle-target' : 'connector-handle'}
                 style={{ left: point.x, top: point.y, width: handleSize, height: handleSize }}
                 onPointerDown={(event) => startConnect(event, handleOwner.id, side)}
-                title="Drag to connect"
-                tabIndex={-1}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    useConnectUi.getState().setDrag(null);
+                    setKeyboardStart(null);
+                    return;
+                  }
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  if (!keyboardStart) {
+                    setKeyboardStart({ fromId: handleOwner.id, fromSide: side });
+                    useConnectUi.getState().setDrag({
+                      fromId: handleOwner.id, fromSide: side, pointer: point, targetId: null, targetSide: null,
+                    });
+                    return;
+                  }
+                  if (keyboardStart.fromId === handleOwner.id && keyboardStart.fromSide === side) {
+                    useConnectUi.getState().setDrag(null);
+                    setKeyboardStart(null);
+                    return;
+                  }
+                  useCanvas.getState().addConnector({
+                    from: keyboardStart.fromId,
+                    to: handleOwner.id,
+                    fromSide: keyboardStart.fromSide,
+                    toSide: side,
+                  });
+                  useConnectUi.getState().setDrag(null);
+                  setKeyboardStart(null);
+                }}
+                title={keyboardStart ? 'Press Enter here to finish the connector' : 'Drag to connect, or press Enter and choose another handle'}
+                aria-label={`Connect ${handleOwner.title} from the ${side} side. Press Enter to start or finish, Escape to cancel.`}
               />
             );
           })}
@@ -313,6 +358,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
             <button
               type="button"
               title={selected.connector.arrow ? 'Hide arrowhead' : 'Show arrowhead'}
+              aria-label={selected.connector.arrow ? 'Hide arrowhead' : 'Show arrowhead'}
               className={selected.connector.arrow ? 'is-on' : undefined}
               onClick={() => useCanvas.getState().updateConnector(selected.connector.id, { arrow: !selected.connector.arrow })}
             >

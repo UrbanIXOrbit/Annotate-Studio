@@ -25,11 +25,11 @@ export default function MinimizedDock() {
     <div className="minimized-dock" data-canvas-ui onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
       {minimized.map((resource) => (
         <div key={resource.id} className={`dock-chip dock-chip-${resource.type}`}>
-          <button type="button" className="dock-chip-main" onClick={() => useCanvas.getState().focusResource(resource.id)} title={`Restore ${resource.title}`}>
+          <button type="button" className="dock-chip-main" onClick={() => useCanvas.getState().focusResource(resource.id)} title={`Restore ${resource.title}`} aria-label={`Restore ${resource.title}`}>
             {ICONS[resource.type]}
             <span dir="auto">{resource.title}</span>
           </button>
-          <button type="button" className="dock-chip-close" onClick={() => useCanvas.getState().closeResource(resource.id)} title="Close" aria-label="Close">
+          <button type="button" className="dock-chip-close" onClick={() => useCanvas.getState().closeResource(resource.id)} title={`Close ${resource.title}`} aria-label={`Close ${resource.title}`}>
             <X size={11} />
           </button>
         </div>
