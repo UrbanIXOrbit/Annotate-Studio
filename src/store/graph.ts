@@ -256,7 +256,7 @@ export function computeGraph(): GraphModel {
       workspace.resources
         .filter((resource) => resource.type === 'card' || resource.mindmap)
         .map((resource) => ({ id: resourceNodeId(workspace.id, resource), title: resource.title })),
-    ).slice(0, 200),
+    ).slice(0, 2000),
   );
   const autoMentions: ConceptMention[] = concepts.length === 0
     ? []

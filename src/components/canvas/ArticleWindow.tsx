@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import DOMPurify from 'dompurify';
 import { Readability } from '@mozilla/readability';
 import { BookOpen, Copy, ExternalLink, Highlighter, LoaderCircle, Minus, NotebookPen, Plus, RefreshCw, RotateCcw, ScanText } from 'lucide-react';
@@ -170,6 +170,7 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
   const [fontScale, setFontScale] = useState(1);
   const [notePickerOpen, setNotePickerOpen] = useState(false);
   const [menuPosition, setMenuPosition] = useState<{ left: number; top: number } | null>(null);
+  const selectionMenuRef = useRef<HTMLDivElement>(null);
 
   const loadArticle = useCallback(async () => {
     if (!articleUrl) return;
@@ -248,6 +249,16 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
     document.addEventListener('selectionchange', onSelectionChange);
     return () => document.removeEventListener('selectionchange', onSelectionChange);
   }, [onSelectionChange]);
+  // The menu is wider than the old hard-coded 220px clamp; keep it fully visible.
+  useLayoutEffect(() => {
+    const menu = selectionMenuRef.current;
+    if (!menu || !menuPosition || !selection) return;
+    const width = menu.offsetWidth;
+    const maxLeft = (containerRef.current?.clientWidth ?? width) - width / 2 - 8;
+    const minLeft = width / 2 + 8;
+    const left = Math.max(minLeft, Math.min(menuPosition.left, maxLeft));
+    if (left !== menuPosition.left) setMenuPosition((current) => (current ? { ...current, left } : current));
+  }, [selection, menuPosition]);
 
   useEffect(() => {
     const root = containerRef.current;
@@ -333,7 +344,7 @@ export default function ArticleWindow({ resourceId }: { resourceId: string }) {
             <h1>{articleTitle}</h1>
             <div ref={containerRef} className={`article-content ${selectText ? '' : 'article-no-select'}`} onMouseUp={onSelectionChange} onKeyUp={onSelectionChange} />
             {selection && menuPosition && (
-              <div className="article-selection-menu" style={{ left: menuPosition.left, top: menuPosition.top }} data-no-drag>
+              <div ref={selectionMenuRef} className="article-selection-menu" style={{ left: menuPosition.left, top: menuPosition.top }} data-no-drag>
                 <button type="button" onClick={() => void copySelection()} title="Copy selection" aria-label="Copy selection"><Copy size={13} /> Copy</button>
                 <button type="button" onClick={makeHighlight} title="Save highlight" aria-label="Save highlight"><Highlighter size={13} /> Highlight</button>
                 <button type="button" className="pdf-float-primary" onClick={sendToCanvas} title="Add quote to canvas" aria-label="Add quote to canvas"><BookOpen size={13} /> To canvas</button>

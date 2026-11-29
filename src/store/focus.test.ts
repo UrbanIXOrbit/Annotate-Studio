@@ -25,5 +25,5 @@ test('only PDFs and books can be focused', () => {
   assert.equal(isFocusTarget('pdf'), true);
   assert.equal(isFocusTarget('book'), true);
   assert.equal(isFocusTarget('note'), false);
-  assert.equal(isFocusTarget('card'), false);
+  assert.equal(isFocusTarget('card'), true);
 });

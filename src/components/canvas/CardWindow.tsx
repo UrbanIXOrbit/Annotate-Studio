@@ -12,14 +12,18 @@ import { cn } from '@/lib/utils';
 import CardImage from './CardImage';
 
 function useConceptLinkCount(card: Resource | undefined): number {
+  // Subscribe so the chip refreshes when concepts are re-indexed.
+  const revision = useGraph((state) => state.revision);
+  const workspaceId = useCanvas((state) => state.activeWorkspaceId);
+  void revision;
   if (!card) return 0;
-  const state = useCanvas.getState();
-  const nodeId = resourceNodeId(state.activeWorkspaceId, card);
+  const nodeId = resourceNodeId(workspaceId, card);
   return getGraphModel().backlinks.get(nodeId)?.length ?? 0;
 }
 
 function CardWindow({ id }: { id: string }) {
   const card = useCanvas((state) => activeWorkspace(state).resources.find((r) => r.id === id));
+  const conceptLinkCount = useConceptLinkCount(card);
   // Return primitives: a new object here would invalidate the snapshot on
   // every render and React would loop trying to reconcile it.
   const childCount = useCanvas((state) => {
@@ -76,23 +80,10 @@ function CardWindow({ id }: { id: string }) {
   const color = card.color ?? CARD_COLORS[0];
   const quote = card.content?.trim() ?? '';
   const source = card.source;
-  const conceptLinkCount = useConceptLinkCount(card);
 
   if (card.mindmap) {
     return (
       <div className="card-body mindmap-node" style={{ '--card-accent': color } as React.CSSProperties}>
-        <div className="mindmap-head">
-          <span className="card-section-label">Idea</span>
-          <button
-            type="button"
-            className={cn('card-star', card.starred && 'active')}
-            onClick={() => useCanvas.getState().toggleCardStar(id)}
-            title={card.starred ? 'Remove star' : 'Star this idea'}
-            aria-label={card.starred ? 'Remove star' : 'Star this idea'}
-          >
-            <Star size={14} fill={card.starred ? 'currentColor' : 'none'} />
-          </button>
-        </div>
         <input
           className="mindmap-label"
           value={label}
@@ -132,17 +123,6 @@ function CardWindow({ id }: { id: string }) {
           <button type="button" className="mindmap-add-note" onClick={() => setShowNote(true)}>Add a thought…</button>
         )}
         <div className="mindmap-foot">
-          {conceptLinkCount > 0 && (
-            <button
-              type="button"
-              className="card-links-chip"
-              onClick={() => useGraph.getState().show(resourceNodeId(useCanvas.getState().activeWorkspaceId, card))}
-              title="Show concept links in the graph"
-              aria-label="Show concept links"
-            >
-              <Link2 size={12} /> {conceptLinkCount}
-            </button>
-          )}
           {childCount > 0 && (
             <button
               type="button"

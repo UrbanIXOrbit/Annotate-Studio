@@ -19,6 +19,7 @@ import {
 } from '@/lib/connectors';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { promptDialog } from '@/store/dialogs';
+import { edgePanVelocity } from '@/lib/edge-pan';
 
 const SIDES: Side[] = ['n', 'e', 's', 'w'];
 const MIN_DRAG_TO_CREATE = 36;
@@ -110,6 +111,11 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
     const targetAt = (world: Point) => hitTestBox(candidates, world, fromId);
 
     const onMove = (e: PointerEvent) => {
+      const surface = document.querySelector('.canvas-viewport');
+      if (surface) {
+        const pan = edgePanVelocity({ x: e.clientX, y: e.clientY }, surface.getBoundingClientRect());
+        if (pan.x !== 0 || pan.y !== 0) useCanvas.getState().panBy(pan.x, pan.y);
+      }
       const world = clientToWorld(e.clientX, e.clientY);
       const target = targetAt(world);
       const targetBox = target ? boxOf(target) : null;
@@ -131,6 +137,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', finish, true);
       window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
       const world = clientToWorld(e.clientX, e.clientY);
       ui.setDrag(null);
       // Re-evaluate at the release point: the last pointermove can be stale or
@@ -162,12 +169,20 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
       window.removeEventListener('pointermove', onMove, true);
       window.removeEventListener('pointerup', finish, true);
       window.removeEventListener('pointercancel', cancel, true);
+      window.removeEventListener('keydown', onKeyDown, true);
       ui.setDrag(null);
     };
 
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        cancel();
+      }
+    };
     window.addEventListener('pointermove', onMove, true);
     window.addEventListener('pointerup', finish, true);
     window.addEventListener('pointercancel', cancel, true);
+    window.addEventListener('keydown', onKeyDown, true);
   };
 
   const handleOwnerId = drag?.fromId ?? hoverId ?? selectedId;

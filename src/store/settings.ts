@@ -60,6 +60,8 @@ export interface PersistedSettings {
   noteClip: NoteClipSettings;
   /** User-selected folder where microphone recordings are stored (defaults to the workspace documents folder when empty). */
   recordingFolder: string;
+  /** Preferred microphone name; kept until the user changes it. */
+  recordingDevice: string;
   /** Folder new notes are created in, picked by the user at creation time like recordings. */
   noteFolder: string;
   /** Folder for generated assets (PDF captures, exports); blank = app-managed storage. */
@@ -113,6 +115,7 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   recentFiles: {},
   noteClip: { lastNote: '', highlight: true },
   recordingFolder: '',
+  recordingDevice: '',
   noteFolder: '',
   captureFolder: '',
   captureFolderAsked: false,
@@ -258,6 +261,7 @@ function sanitize(raw: unknown): PersistedSettings {
       highlight: bool(clipRaw.highlight, defaults.noteClip.highlight),
     },
     recordingFolder: typeof data.recordingFolder === 'string' ? data.recordingFolder.slice(0, 4000) : defaults.recordingFolder,
+    recordingDevice: typeof data.recordingDevice === 'string' ? data.recordingDevice.slice(0, 400) : defaults.recordingDevice,
     noteFolder: typeof data.noteFolder === 'string' ? data.noteFolder.slice(0, 4000) : defaults.noteFolder,
     captureFolder: typeof data.captureFolder === 'string' ? data.captureFolder.slice(0, 4000) : defaults.captureFolder,
     captureFolderAsked: bool(data.captureFolderAsked, defaults.captureFolderAsked),
@@ -352,6 +356,7 @@ function snapshot(state: SettingsStore): PersistedSettings {
     recentFiles: state.recentFiles,
     noteClip: state.noteClip,
     recordingFolder: state.recordingFolder,
+    recordingDevice: state.recordingDevice,
     noteFolder: state.noteFolder,
     captureFolder: state.captureFolder,
     captureFolderAsked: state.captureFolderAsked,

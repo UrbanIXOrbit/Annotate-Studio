@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { Check, RotateCcw, X } from 'lucide-react';
 import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { toast } from '@/store/toast';
+import { confirmDialog } from '@/store/dialogs';
 import { useOutlinePanel } from '@/store/outline-panel';
 import { outlineEntries, type MindmapData } from '@/lib/mindmap-format';
 import { descendants } from '@/lib/mindmap';
@@ -89,7 +90,7 @@ export default function MindmapOutlinePanel() {
 
   if (!open) return null;
 
-  const apply = () => {
+  const apply = async () => {
     const before = outlineEntries(currentData(rootId));
     const lines = parseOutline(draft);
     if (lines.length === 0 && before.length > 0) return;
@@ -102,6 +103,20 @@ export default function MindmapOutlinePanel() {
         return { fromSide: 'e', toSide: 'w' };
       },
     );
+    if (change.deletes.length > 0) {
+      const count = change.deletes.length;
+      const ok = await confirmDialog({
+        title: `Delete ${count} idea${count === 1 ? '' : 's'}?`,
+        message: 'Removing a line from the outline removes the matching card and its connector from this mind map.',
+        confirmLabel: 'Delete',
+        danger: true,
+      });
+      if (!ok) {
+        setDraft(textFrom(currentData(rootId)));
+        setDirty(false);
+        return;
+      }
+    }
     useCanvas.getState().applyOutlineChange(change);
     const changed = change.creates.length + change.renames.length + change.deletes.length + change.reparents.length;
     if (changed === 0) {
@@ -124,7 +139,7 @@ export default function MindmapOutlinePanel() {
           <X size={13} />
         </button>
       </div>
-      <p className="outline-hint">Tab indents, Shift+Tab outdents. Changes apply together when you click Apply.</p>
+      <p className="outline-hint">Tab indents, Shift+Tab outdents. Changes apply together when you click Apply — removing a line deletes its idea (with confirmation).</p>
       <div className="outline-levels" aria-hidden>
         <span>1</span><span>2</span><span>3</span><span>4</span><span>5</span>
       </div>

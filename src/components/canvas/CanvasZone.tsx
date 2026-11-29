@@ -90,6 +90,7 @@ function CanvasToolbar() {
   const chatOpen = useApp((state) => state.chatOpen);
   const toggleChat = useApp((state) => state.toggleChat);
   const zoom = workspace.view.zoom;
+  const frozen = locked || workspace.resources.some((r) => r.maximized);
   const hasWindows = workspace.resources.some((r) => !r.minimized);
   const canvas = useCanvas.getState;
   return (
@@ -161,16 +162,16 @@ function CanvasToolbar() {
         {locked ? <Lock size={14} /> : <Unlock size={14} />}
       </button>
       <div className="zoom-control">
-        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom / 1.2)} title="Zoom out (Ctrl+-)" aria-label="Zoom out (Ctrl+-)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom / 1.2)} disabled={frozen} title="Zoom out (Ctrl+-)" aria-label="Zoom out (Ctrl+-)">
           <Minus size={14} />
         </button>
-        <button type="button" className="zoom-value" onClick={() => canvas().resetZoom()} title="Reset to 100% (Ctrl+0)" aria-label="Reset to 100% (Ctrl+0)">
+        <button type="button" className="zoom-value" onClick={() => canvas().resetZoom()} disabled={frozen} title="Reset to 100% (Ctrl+0)" aria-label="Reset to 100% (Ctrl+0)">
           {Math.round(zoom * 100)}%
         </button>
-        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom * 1.2)} title="Zoom in (Ctrl+=)" aria-label="Zoom in (Ctrl+=)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().zoomAt(zoom * 1.2)} disabled={frozen} title="Zoom in (Ctrl+=)" aria-label="Zoom in (Ctrl+=)">
           <Plus size={14} />
         </button>
-        <button type="button" className="toolbar-btn" onClick={() => canvas().fitToContent()} disabled={!hasWindows} title="Fit all windows (Shift+1)" aria-label="Fit all windows (Shift+1)">
+        <button type="button" className="toolbar-btn" onClick={() => canvas().fitToContent()} disabled={!hasWindows || frozen} title="Fit all windows (Shift+1)" aria-label="Fit all windows (Shift+1)">
           <Maximize size={14} />
         </button>
       </div>

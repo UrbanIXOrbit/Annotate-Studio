@@ -209,11 +209,14 @@ export default function CanvasViewport() {
       const current = activeWorkspace(state);
       const frozen = isFrozen(state);
       let handled = true;
-      if (event.code === 'Space' && !mod) {
+      const onControl = !!target?.closest('button, a[href], [role="button"], [role="menuitem"], input, select, textarea');
+      if (event.code === 'Space' && !mod && !onControl) {
         if (!event.repeat) {
           spaceRef.current = true;
           setSpaceHeld(true);
         }
+      } else if (event.code === 'Space' && onControl) {
+        handled = false;
       } else if (mod && key === 'z' && !event.shiftKey) state.undo();
       else if (mod && (key === 'y' || (key === 'z' && event.shiftKey))) state.redo();
       else if (mod && (key === '=' || key === '+')) {
@@ -280,6 +283,8 @@ export default function CanvasViewport() {
       if (useApp.getState().currentView !== 'canvas' || isEditableTarget(event.target)) return;
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('[data-window-id], .dialog-overlay, .popover')) return;
+      const pointer = canvasPointer();
+      const pasteAt = pointer ? clientToWorld(pointer.x, pointer.y) : undefined;
       const images = Array.from(event.clipboardData?.files ?? []).filter((file) => file.type.startsWith('image/'));
       const stamp = new Date().toISOString().slice(0, 19).replace('T', ' ').replace(/:/g, '-');
       if (images.length > 0) {
@@ -287,14 +292,18 @@ export default function CanvasViewport() {
         const renamed = images.map(
           (file, index) => new File([file], `Pasted image ${stamp}${index ? ` ${index + 1}` : ''}.${file.type.split('/')[1] || 'png'}`, { type: file.type }),
         );
-        void importBrowserFiles(renamed);
+        void importBrowserFiles(renamed, pasteAt);
         return;
       }
       const text = event.clipboardData?.getData('text/plain') ?? '';
       if (text.trim()) {
         event.preventDefault();
         const firstLine = text.trim().split('\n')[0].replace(/^#+\s*/, '').trim();
-        void createNewNote({ title: firstLine.slice(0, 48) || 'Pasted note', content: text });
+        void createNewNote({
+          title: firstLine.slice(0, 48) || 'Pasted note',
+          content: text,
+          at: pasteAt,
+        });
       }
     };
     window.addEventListener('paste', onPaste);
@@ -505,7 +514,8 @@ export default function CanvasViewport() {
         }
       }}
       onDragLeave={(event) => {
-        if (event.target === containerRef.current) setDropActive(false);
+        const next = event.relatedTarget as Node | null;
+        if (!next || !event.currentTarget.contains(next)) setDropActive(false);
       }}
       onDrop={(event) => {
         setDropActive(false);

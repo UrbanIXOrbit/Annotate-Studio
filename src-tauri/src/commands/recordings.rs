@@ -1,7 +1,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -35,6 +35,8 @@ enum RecorderControl {
 #[derive(Default)]
 pub struct AudioRecorderState {
     inner: Mutex<Option<ActiveRecording>>,
+    /// Current input level (0..1000), updated by the capture callback.
+    level: Arc<AtomicU32>,
 }
 
 struct ActiveRecording {
@@ -160,7 +162,17 @@ fn writer_task(
 // writer thread over a channel.
 // ---------------------------------------------------------------------------
 
-fn push_f32(data: &[f32], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>) {
+fn report_level(data: &[i16], level: &AtomicU32) {
+    if data.is_empty() {
+        return;
+    }
+    let sum: i64 = data.iter().map(|sample| i64::from(*sample) * i64::from(*sample)).sum();
+    let rms = ((sum as f64 / data.len() as f64).sqrt()) / i16::MAX as f64;
+    level.store((rms.clamp(0.0, 1.0) * 1000.0) as u32, Ordering::Relaxed);
+}
+
+fn push_f32(data: &[f32], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>, level: &AtomicU32) {
+    report_level(&data.iter().map(|sample| (sample.clamp(-1.0, 1.0) * i16::MAX as f32) as i16).collect::<Vec<_>>(), level);
     if stopped.load(Ordering::Relaxed) {
         return;
     }
@@ -172,7 +184,8 @@ fn push_f32(data: &[f32], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMess
     let _ = sender.send(SampleMessage::Bytes(bytes));
 }
 
-fn push_i16(data: &[i16], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>) {
+fn push_i16(data: &[i16], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>, level: &AtomicU32) {
+    report_level(data, level);
     if stopped.load(Ordering::Relaxed) {
         return;
     }
@@ -183,7 +196,8 @@ fn push_i16(data: &[i16], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMess
     let _ = sender.send(SampleMessage::Bytes(bytes));
 }
 
-fn push_u16(data: &[u16], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>) {
+fn push_u16(data: &[u16], stopped: &AtomicBool, sender: &mpsc::Sender<SampleMessage>, level: &AtomicU32) {
+    report_level(&data.iter().map(|sample| (*sample as i32 - 32_768) as i16).collect::<Vec<_>>(), level);
     if stopped.load(Ordering::Relaxed) {
         return;
     }
@@ -221,7 +235,14 @@ fn appears_virtual(name: &str) -> bool {
 /// audio tools (Background Music, BlackHole, …) install a virtual device and
 /// take over the default-input slot; silently recording that device gives the
 /// user empty files. Prefer any device that clearly is a microphone.
-fn pick_input_device(host: &Host) -> Result<(Device, String), String> {
+fn pick_input_device(host: &Host, requested: Option<&str>) -> Result<(Device, String), String> {
+    if let Some(name) = requested {
+        for device in host.input_devices().map_err(|error| format!("Could not list microphones: {error}"))? {
+            if device.name().ok().as_deref() == Some(name) {
+                return Ok((device, name.to_string()));
+            }
+        }
+    }
     let default = host.default_input_device();
     let default_name = default.as_ref().and_then(|device| device.name().ok());
     let mut best: Option<(i64, Device, String)> = None;
@@ -263,24 +284,25 @@ fn open_mic_stream(
     sample_format: SampleFormat,
     stopped: Arc<AtomicBool>,
     sender: mpsc::Sender<SampleMessage>,
+    level: Arc<AtomicU32>,
 ) -> Result<Stream, String> {
     let stream_error = |reason| eprintln!("Microphone stream error: {reason}");
     let stream = match sample_format {
         SampleFormat::F32 => device.build_input_stream(
             config,
-            move |data: &[f32], _| push_f32(data, &stopped, &sender),
+            move |data: &[f32], _| push_f32(data, &stopped, &sender, &level),
             stream_error,
             None,
         ),
         SampleFormat::I16 => device.build_input_stream(
             config,
-            move |data: &[i16], _| push_i16(data, &stopped, &sender),
+            move |data: &[i16], _| push_i16(data, &stopped, &sender, &level),
             stream_error,
             None,
         ),
         SampleFormat::U16 => device.build_input_stream(
             config,
-            move |data: &[u16], _| push_u16(data, &stopped, &sender),
+            move |data: &[u16], _| push_u16(data, &stopped, &sender, &level),
             stream_error,
             None,
         ),
@@ -297,9 +319,11 @@ fn recorder_run(
     path: PathBuf,
     start_tx: mpsc::Sender<Result<String, String>>,
     control_rx: mpsc::Receiver<RecorderControl>,
+    level: Arc<AtomicU32>,
+    requested_device: Option<String>,
 ) {
     let host = cpal::default_host();
-    let (device, device_name) = match pick_input_device(&host) {
+    let (device, device_name) = match pick_input_device(&host, requested_device.as_deref()) {
         Ok(chosen) => chosen,
         Err(message) => {
             let _ = start_tx.send(Err(message));
@@ -351,6 +375,7 @@ fn recorder_run(
         supported.sample_format(),
         Arc::clone(&stopped),
         sample_tx.clone(),
+        Arc::clone(&level),
     ) {
         Ok(stream) => stream,
         Err(message) => {
@@ -434,6 +459,7 @@ pub fn start_audio_recording(
     state: State<'_, AudioRecorderState>,
     directory: String,
     name: String,
+    device_name: Option<String>,
 ) -> Result<String, String> {
     if name.trim().is_empty() {
         return Err("Give the recording a name first.".into());
@@ -465,9 +491,10 @@ pub fn start_audio_recording(
         return Err(error);
     }
     let recorder_path = path.clone();
+    let level = Arc::clone(&state.level);
     if std::thread::Builder::new()
         .name("audio-recorder".into())
-        .spawn(move || recorder_run(recorder_path, start_tx, control_rx))
+        .spawn(move || recorder_run(recorder_path, start_tx, control_rx, level, device_name))
         .is_err()
     {
         release_reservation(&state);
@@ -576,4 +603,24 @@ fn rename_saved(original: &Path, save_as: Option<String>) -> Result<Option<PathB
     fs::rename(original, &target)
         .map_err(|error| format!("Could not rename the recording: {error}"))?;
     Ok(Some(target))
+}
+
+/// Names of available microphone inputs, for the recorder's device picker.
+#[tauri::command(async)]
+pub fn list_audio_input_devices() -> Result<Vec<String>, String> {
+    let host = cpal::default_host();
+    let mut names: Vec<String> = host
+        .input_devices()
+        .map_err(|error| format!("Could not list microphones: {error}"))?
+        .filter_map(|device| device.name().ok())
+        .collect();
+    names.sort();
+    names.dedup();
+    Ok(names)
+}
+
+/// Current input level (0..1) of the in-progress recording, for the live waveform.
+#[tauri::command]
+pub fn audio_recorder_level(state: State<'_, AudioRecorderState>) -> f64 {
+    state.level.load(Ordering::Relaxed) as f64 / 1000.0
 }

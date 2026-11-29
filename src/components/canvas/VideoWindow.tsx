@@ -1,11 +1,12 @@
 'use client';
 
-import React, { memo, useEffect, useState } from 'react';
+import React, { memo, useEffect, useRef, useState } from 'react';
 import { convertFileSrc } from '@tauri-apps/api/core';
-import { AlertTriangle, Film, Loader2, RefreshCw } from 'lucide-react';
+import { AlertTriangle, Film, Loader2, RefreshCw, StickyNote } from 'lucide-react';
 import Dialog from '@/components/ui/Dialog';
 import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { allowVideoAsset, convertVideoForPlayback, isFfmpegAvailable, listVideoPlayers, openVideoWithPlayer, type VideoPlayerInfo } from '@/lib/tauri-commands';
+import { captureMediaMoment } from '@/lib/media-capture';
 
 function VideoWindow({ resourceId }: { resourceId: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === resourceId));
@@ -19,6 +20,7 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
   const [players, setPlayers] = useState<VideoPlayerInfo[]>([]);
   const [selectedPlayerId, setSelectedPlayerId] = useState('system-default');
   const [loadingPlayers, setLoadingPlayers] = useState(false);
+  const videoRef = useRef<HTMLVideoElement>(null);
 
   useEffect(() => {
     if (!resource?.filePath) return;
@@ -99,6 +101,7 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
     <div className="video-window">
       {source ? (
         <video
+          ref={videoRef}
           className="video-player"
           src={source}
           controls
@@ -111,6 +114,16 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
       ) : loading ? (
         <div className="video-status"><Loader2 size={18} className="spin" /><span>Opening video…</span></div>
       ) : null}
+      {source && videoRef.current && (
+        <button
+          type="button"
+          className="btn btn-secondary btn-sm video-capture"
+          onClick={() => captureMediaMoment(resource.title, resource.filePath ?? '', videoRef.current?.currentTime ?? 0)}
+          title="Capture this moment as a card"
+        >
+          <StickyNote size={13} /> Capture moment
+        </button>
+      )}
       {error && (
         <div className="video-fallback">
           <AlertTriangle size={18} />

@@ -2,7 +2,7 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { List, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Copy, MessageSquareText, BookOpenCheck, NotebookPen, StickyNote, Highlighter, PenLine } from 'lucide-react';
+import { List, Loader2, AlertTriangle, ChevronLeft, ChevronRight, Copy, MessageSquareText, BookOpenCheck, NotebookPen, StickyNote, Highlighter, PenLine, Trash2 } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { Overlayer } from 'foliate-js/overlayer.js';
 import type { FoliateRelocateDetail, FoliateTocItem, FoliateView } from 'foliate-js/view.js';
@@ -83,6 +83,7 @@ function flattenToc(items: FoliateTocItem[], depth = 0): TocEntry[] {
 function BookWindow({ resourceId, path, title }: BookWindowProps) {
   const [bytes, setBytes] = useState<Uint8Array | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const isExternal = useCanvas((state) => activeWorkspace(state).resources.find((r) => r.id === resourceId)?.isExternal ?? false);
 
   useEffect(() => {
@@ -96,13 +97,14 @@ function BookWindow({ resourceId, path, title }: BookWindowProps) {
     return () => {
       cancelled = true;
     };
-  }, [path, isExternal]);
+  }, [path, isExternal, reloadKey]);
 
   if (error) {
     return (
       <div className="cw-state cw-state-error">
         <AlertTriangle size={22} />
         <div>{error}</div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReloadKey((value) => value + 1)}>Retry</button>
       </div>
     );
   }
@@ -413,6 +415,27 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
     [path, isExternal],
   );
 
+  const deleteAnnotation = useCallback(async () => {
+    const menu = annotationMenu;
+    if (!menu?.cfi) return;
+    try {
+      const next: EpubAnnotationSet = {
+        ...annotationSetRef.current,
+        generated: new Date().toISOString(),
+        items: annotationSetRef.current.items.filter((item) => annotationCfi(item) !== menu.cfi),
+      };
+      annotationSetRef.current = next;
+      await writeBookAnnotationSet(path, isExternal, next);
+      annotationStylesRef.current.delete(menu.cfi);
+      (viewRef.current as unknown as { removeAnnotation?: (annotation: { value: string }) => void })?.removeAnnotation?.({ value: menu.cfi });
+      setAnnotationMenu(null);
+      notifyAnnotationSaved(path);
+      toast.success('Highlight removed');
+    } catch (err) {
+      toast.error('Could not remove the highlight', err);
+    }
+  }, [annotationMenu, path, isExternal]);
+
   const sendToCanvas = useCallback(async () => {
     const captured = selection;
     if (!captured) return;
@@ -696,6 +719,9 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
               aria-expanded={annotationNoteOpen}
             >
               <NotebookPen size={13} /> To note
+            </button>
+            <button type="button" onClick={() => void deleteAnnotation()} title="Delete this highlight" aria-label="Delete this highlight">
+              <Trash2 size={13} /> Delete
             </button>
           </div>
         </div>,

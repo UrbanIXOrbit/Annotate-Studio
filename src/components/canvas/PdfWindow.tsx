@@ -191,6 +191,7 @@ function PdfWindow({ resourceId, path, title, active }: PdfWindowProps) {
       <div className="cw-state cw-state-error">
         <AlertTriangle size={22} />
         <div>{error}</div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={() => setReloadKey((value) => value + 1)}>Retry</button>
       </div>
     );
   }
@@ -261,6 +262,7 @@ function PdfDocument({
       <div className="cw-state cw-state-error">
         <AlertTriangle size={22} />
         <div>{loadError}</div>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={onReload}>Retry</button>
       </div>
     );
   }

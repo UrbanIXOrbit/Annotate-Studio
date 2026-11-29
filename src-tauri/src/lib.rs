@@ -241,6 +241,8 @@ pub fn run() {
             video::is_ffmpeg_available,
             video::convert_video_for_playback,
             web_articles::fetch_web_page,
+            recordings::list_audio_input_devices,
+            recordings::audio_recorder_level,
             recordings::start_audio_recording,
             recordings::set_audio_recording_paused,
             recordings::stop_audio_recording,

@@ -8,6 +8,7 @@ import { bookLabel } from '@/lib/note-clip';
 import { isDefaultView, mergePdfView, migratePdfViews, pruneViews, removePdfView, renamePdfView, type PdfViewState } from '@/lib/pdf-view';
 import { mergeBookView, migrateBookViews, pruneBookViews, removeBookView, renameBookView, type BookViewState } from '@/lib/book-view';
 import { clamp, isExternalPath, uid } from '@/lib/utils';
+import { boardsForSave } from '@/lib/board-sync';
 import { CARD_COLORS, estimateCardSize, planCardPosition } from '@/lib/cards';
 import { autoSides as mapAutoSides, descendants as mapDescendants } from '@/lib/mindmap';
 import type { OutlineChange } from '@/lib/mindmap-outline';
@@ -268,10 +269,33 @@ export interface ActivityEntry {
   workspaceId: string;
 }
 
+/** A history step: resource patches plus the connector/group state around them. */
+export interface HistoryChange extends Array<ResourcePatch> {
+  connectorsBefore?: Connector[];
+  connectorsAfter?: Connector[];
+  groupsBefore?: Group[];
+  groupsAfter?: Group[];
+}
+
+function withHistory(
+  patches: ResourcePatch[],
+  connectorsBefore: Connector[],
+  connectorsAfter: Connector[],
+  groupsBefore?: Group[],
+  groupsAfter?: Group[],
+): HistoryChange {
+  const entry = [...patches] as HistoryChange;
+  entry.connectorsBefore = connectorsBefore;
+  entry.connectorsAfter = connectorsAfter;
+  if (groupsBefore) entry.groupsBefore = groupsBefore;
+  if (groupsAfter) entry.groupsAfter = groupsAfter;
+  return entry;
+}
+
 /** Undo/redo changes for the active workspace. */
 export interface HistorySlice {
-  past: ResourcePatch[][];
-  future: ResourcePatch[][];
+  past: HistoryChange[];
+  future: HistoryChange[];
   activity: ActivityEntry[];
   recordActivity: (label: string, resourceIds: string[]) => void;
   clearActivity: () => void;
@@ -296,6 +320,8 @@ export interface WorkspacesSlice {
   activeWorkspaceId: string;
   boards: Record<string, Board[]>;
   activeBoardId: string;
+  /** Remembers which board was last open in each workspace. */
+  boardByWorkspace: Record<string, string>;
   boardHistory: Array<{ workspaceId: string; boardId: string }>;
   createBoard: (name: string) => string;
   renameBoard: (id: string, name: string) => void;
@@ -353,7 +379,7 @@ export interface WorkspacesSlice {
   updateConnector: (id: string, patch: Partial<Omit<Connector, 'id'>>) => void;
   removeConnector: (id: string) => void;
   /** Move several windows at once (one undo step). `reconcile` lets dropped cards join or leave groups. */
-  placeResources: (positions: Placement, options?: { reconcile?: boolean }) => void;
+  placeResources: (positions: Placement, options?: { reconcile?: boolean; record?: boolean }) => void;
   closeResources: (ids: string[]) => void;
   setCardsColor: (ids: string[], color: string) => void;
   createGroup: (ids: string[], title?: string) => string | null;
@@ -402,6 +428,7 @@ interface SliceContext {
   active: () => Workspace;
   updateActive: (updater: (workspace: Workspace) => Workspace) => void;
   commitResources: (next: Resource[], record?: boolean) => void;
+  recordGroupChange: (before: Group[], after: Group[]) => void;
   setViewInternal: (view: CanvasView) => void;
 }
 
@@ -592,6 +619,7 @@ export function migrateCanvasState(raw: unknown): {
   activeWorkspaceId: string;
   boards: Record<string, Board[]>;
   activeBoardId: string;
+  boardByWorkspace: Record<string, string>;
   boardHistory: Array<{ workspaceId: string; boardId: string }>;
   pdfViews: Record<string, PdfViewState>;
   bookViews: Record<string, BookViewState>;
@@ -687,7 +715,10 @@ export function migrateCanvasState(raw: unknown): {
         .slice(-30)
         .map((entry) => ({ workspaceId: entry.workspaceId as string, boardId: entry.boardId as string }))
     : [];
-  return { workspaces, activeWorkspaceId, boards, activeBoardId, boardHistory, pdfViews: migratePdfViews(data.pdfViews, normalizeViewPath), bookViews: migrateBookViews(data.bookViews, normalizeViewPath), activity };
+  const boardByWorkspace: Record<string, string> = isObject(data.boardByWorkspace)
+    ? (Object.fromEntries(Object.entries(data.boardByWorkspace).filter(([, id]) => typeof id === 'string')) as Record<string, string>)
+    : {};
+  return { workspaces, activeWorkspaceId, boards, activeBoardId, boardByWorkspace, boardHistory, pdfViews: migratePdfViews(data.pdfViews, normalizeViewPath), bookViews: migrateBookViews(data.bookViews, normalizeViewPath), activity };
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {
@@ -825,6 +856,7 @@ const saver = createSaver<{
   activeWorkspaceId: string;
   boards: Record<string, Board[]>;
   activeBoardId: string;
+  boardByWorkspace: Record<string, string>;
   boardHistory: Array<{ workspaceId: string; boardId: string }>;
   pdfViews: Record<string, PdfViewState>;
   bookViews: Record<string, BookViewState>;
@@ -928,7 +960,8 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
       updateActive((w) => ({
         ...w,
         resources: previous,
-        connectors: w.connectors.filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+        connectors: (change.connectorsBefore ?? w.connectors).filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+        groups: change.groupsBefore ?? w.groups,
       }));
       set({
         past: past.slice(0, -1),
@@ -946,7 +979,8 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
       updateActive((w) => ({
         ...w,
         resources: next,
-        connectors: w.connectors.filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+        connectors: (change.connectorsAfter ?? w.connectors).filter((c) => surviving.has(c.from) && surviving.has(c.to)),
+        groups: change.groupsAfter ?? w.groups,
       }));
       set({
         future: future.slice(0, -1),
@@ -980,7 +1014,7 @@ function createViewsSlice({ set, get }: SliceContext): ViewsSlice {
   };
 }
 
-function createWorkspacesSlice({ set, get, active, updateActive, commitResources, setViewInternal }: SliceContext): WorkspacesSlice {
+function createWorkspacesSlice({ set, get, active, updateActive, commitResources, recordGroupChange, setViewInternal }: SliceContext): WorkspacesSlice {
   const snapshotBoards = (state: CanvasStore): Record<string, Board[]> => {
     const workspaceId = state.activeWorkspaceId;
     const workspace = activeWorkspace(state);
@@ -1017,6 +1051,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       default: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW } }],
     },
     activeBoardId: 'main',
+    boardByWorkspace: {},
     boardHistory: [],
 
     createBoard: (name) => {
@@ -1030,10 +1065,15 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW },
       };
       const list = [...(boards[workspaceId] ?? []), board];
-      const empty = newWorkspace(activeWorkspace(state).name, workspaceId);
+      // Keep the workspace's icon/colour/description — only its canvas content is replaced.
+      const empty: Workspace = {
+        ...activeWorkspace(state),
+        resources: [], connectors: [], groups: [], view: { ...DEFAULT_VIEW },
+      };
       set({
         boards: { ...boards, [workspaceId]: list },
         activeBoardId: id,
+        boardByWorkspace: { ...state.boardByWorkspace, [workspaceId]: id },
         workspaces: state.workspaces.map((workspace) =>
           workspace.id === workspaceId ? { ...empty } : workspace,
         ),
@@ -1078,6 +1118,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       set({
         boards,
         activeBoardId: id,
+        boardByWorkspace: { ...state.boardByWorkspace, [workspaceId]: id },
         boardHistory: [
           ...state.boardHistory.slice(-29),
           { workspaceId: state.activeWorkspaceId, boardId: state.activeBoardId },
@@ -1173,6 +1214,9 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         workspaces,
         boards: { ...boards, [workspaceId]: remaining },
         activeBoardId: state.activeBoardId === id ? remaining[0].id : state.activeBoardId,
+        boardByWorkspace: state.activeBoardId === id
+          ? { ...state.boardByWorkspace, [workspaceId]: remaining[0].id }
+          : state.boardByWorkspace,
         past: [], future: [], selectedId: null,
       });
       if (state.activeBoardId === id) applyBoard(remaining[0]);
@@ -1198,7 +1242,8 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       if (id === state.activeWorkspaceId || !state.workspaces.some((w) => w.id === id && !w.archived)) return;
       const boards = snapshotBoards(state);
       const list = boards[id] ?? [];
-      const board = list.find((entry) => entry.id === state.activeBoardId) ?? list[0];
+      const preferred = state.boardByWorkspace[id] ?? state.activeBoardId;
+      const board = list.find((entry) => entry.id === preferred) ?? list[0];
       set({
         boards,
         workspaces: state.workspaces.map((workspace) =>
@@ -1714,7 +1759,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       };
       const before = workspace.resources;
       const after = [...before, card];
-      const change = resourcePatches(before, after);
+      const change = withHistory(resourcePatches(before, after), workspace.connectors, [...workspace.connectors, connector], workspace.groups, workspace.groups);
       set((state) => ({
         workspaces: state.workspaces.map((w) =>
           w.id === state.activeWorkspaceId ? { ...w, resources: after, connectors: [...w.connectors, connector] } : w,
@@ -1804,7 +1849,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       }
 
       const before = workspace.resources;
-      const patch = resourcePatches(before, resources);
+      const patch = withHistory(resourcePatches(before, resources), workspace.connectors, connectors, workspace.groups, workspace.groups);
       set((state) => ({
         workspaces: state.workspaces.map((w) =>
           w.id === state.activeWorkspaceId ? { ...w, resources, connectors } : w,
@@ -1821,18 +1866,41 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       if (!ids.has(input.from) || !ids.has(input.to)) return null;
       const connector: Connector = { id: uid(), ...input, arrow: true };
       if (workspace.connectors.some((existing) => sameConnection(existing, connector))) return null;
-      updateActive((w) => ({ ...w, connectors: [...w.connectors, connector] }));
-      set({ selectedConnectorId: connector.id, selectedId: null });
+      const connectors = [...workspace.connectors, connector];
+      const change = withHistory([], workspace.connectors, connectors, workspace.groups, workspace.groups);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) =>
+          w.id === state.activeWorkspaceId ? { ...w, connectors } : w,
+        ),
+        selectedConnectorId: connector.id,
+        selectedId: null,
+        past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+        future: [],
+      }));
       return connector.id;
     },
     updateConnector: (id, patch) => {
-      if (!active().connectors.some((c) => c.id === id)) return;
-      updateActive((w) => ({ ...w, connectors: w.connectors.map((c) => (c.id === id ? { ...c, ...patch, id } : c)) }));
+      const workspace = active();
+      if (!workspace.connectors.some((c) => c.id === id)) return;
+      const connectors = workspace.connectors.map((c) => (c.id === id ? { ...c, ...patch, id } : c));
+      const change = withHistory([], workspace.connectors, connectors, workspace.groups, workspace.groups);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) => w.id === state.activeWorkspaceId ? { ...w, connectors } : w),
+        past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+        future: [],
+      }));
     },
     removeConnector: (id) => {
-      if (!active().connectors.some((c) => c.id === id)) return;
-      updateActive((w) => ({ ...w, connectors: w.connectors.filter((c) => c.id !== id) }));
-      if (get().selectedConnectorId === id) set({ selectedConnectorId: null });
+      const workspace = active();
+      if (!workspace.connectors.some((c) => c.id === id)) return;
+      const connectors = workspace.connectors.filter((c) => c.id !== id);
+      const change = withHistory([], workspace.connectors, connectors, workspace.groups, workspace.groups);
+      set((state) => ({
+        workspaces: state.workspaces.map((w) => w.id === state.activeWorkspaceId ? { ...w, connectors } : w),
+        selectedConnectorId: state.selectedConnectorId === id ? null : state.selectedConnectorId,
+        past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+        future: [],
+      }));
     },
 
     placeResources: (positions, options) => {
@@ -1845,7 +1913,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         return { ...r, x: Math.round(target.x), y: Math.round(target.y) };
       });
       if (!changed) return;
-      commitResources(next);
+      commitResources(next, options?.record !== false);
       get().recordActivity(`Moved ${Object.keys(positions).length} item${Object.keys(positions).length === 1 ? '' : 's'}`, Object.keys(positions));
       if (options?.reconcile) {
         const boxes = new Map(next.filter((r) => !r.minimized).map((r) => [r.id, { x: r.x, y: r.y, width: r.width, height: r.height }]));
@@ -1902,27 +1970,43 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         members,
         collapsed: false,
       };
-      updateActive((w) => ({ ...w, groups: [...removeMembers(w.groups, members), group] }));
+      const groups = [...removeMembers(workspace.groups, members), group];
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
       get().recordActivity(`Grouped ${members.length} items`, members);
       return group.id;
     },
     ungroup: (groupId) => {
-      const group = active().groups.find((candidate) => candidate.id === groupId);
-      updateActive((w) => ({ ...w, groups: w.groups.filter((group) => group.id !== groupId) }));
+      const workspace = active();
+      const group = workspace.groups.find((candidate) => candidate.id === groupId);
+      const groups = workspace.groups.filter((candidate) => candidate.id !== groupId);
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
       if (group) get().recordActivity(`Ungrouped ${group.title}`, group.members);
     },
     renameGroup: (groupId, title) => {
       const clean = title.trim().slice(0, 80);
       if (!clean) return;
-      updateActive((w) => ({ ...w, groups: w.groups.map((group) => (group.id === groupId ? { ...group, title: clean } : group)) }));
+      const workspace = active();
+      const groups = workspace.groups.map((group) => (group.id === groupId ? { ...group, title: clean } : group));
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
       const group = active().groups.find((candidate) => candidate.id === groupId);
       if (group) get().recordActivity(`Renamed group to ${clean}`, group.members);
     },
-    setGroupColor: (groupId, color) => updateActive((w) => ({ ...w, groups: w.groups.map((group) => (group.id === groupId ? { ...group, color } : group)) })),
+    setGroupColor: (groupId, color) => {
+      const workspace = active();
+      const groups = workspace.groups.map((group) => (group.id === groupId ? { ...group, color } : group));
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
+    },
     toggleGroupCollapsed: (groupId) => {
       const group = active().groups.find((candidate) => candidate.id === groupId);
       if (!group) return;
-      updateActive((w) => ({ ...w, groups: w.groups.map((candidate) => (candidate.id === groupId ? { ...candidate, collapsed: !candidate.collapsed } : candidate)) }));
+      const workspace = active();
+      const groups = workspace.groups.map((candidate) => (candidate.id === groupId ? { ...candidate, collapsed: !candidate.collapsed } : candidate));
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
       if (!group.collapsed) {
         const hiding = new Set(group.members);
         const remaining = get().selectedIds.filter((id) => !hiding.has(id));
@@ -1930,11 +2014,19 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       }
     },
     addToGroup: (groupId, ids) => {
-      if (!active().groups.some((group) => group.id === groupId)) return;
-      const existing = new Set(active().resources.map((r) => r.id));
-      updateActive((w) => ({ ...w, groups: addMembers(w.groups, groupId, ids.filter((id) => existing.has(id))) }));
+      const workspace = active();
+      if (!workspace.groups.some((group) => group.id === groupId)) return;
+      const existing = new Set(workspace.resources.map((r) => r.id));
+      const groups = addMembers(workspace.groups, groupId, ids.filter((id) => existing.has(id)));
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
     },
-    removeFromGroups: (ids) => updateActive((w) => ({ ...w, groups: removeMembers(w.groups, ids) })),
+    removeFromGroups: (ids) => {
+      const workspace = active();
+      const groups = removeMembers(workspace.groups, ids);
+      updateActive((w) => ({ ...w, groups }));
+      recordGroupChange(workspace.groups, groups);
+    },
     groupBy: (by, ids) => {
       const workspace = active();
       const hidden = hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
@@ -2154,7 +2246,13 @@ export const useCanvas = create<CanvasStore>((set, get) => {
   const commitResources = (next: Resource[], record = true) => {
     const current = active().resources;
     if (next === current) return;
-    const change = record ? resourcePatches(current, next) : null;
+    const currentState = get();
+    const currentWs = activeWorkspace(currentState);
+    const change = record ? withHistory(
+      resourcePatches(current, next),
+      currentWs.connectors, currentWs.connectors,
+      currentWs.groups, currentWs.groups,
+    ) : null;
     if (record && (change?.length ?? 0) === 0) return;
     set((state) => ({
       workspaces: state.workspaces.map((w) => (w.id === state.activeWorkspaceId ? { ...w, resources: next } : w)),
@@ -2170,7 +2268,17 @@ export const useCanvas = create<CanvasStore>((set, get) => {
     updateActive((w) => ({ ...w, view: next }));
   };
 
-  const ctx: SliceContext = { set, get, active, updateActive, commitResources, setViewInternal };
+  const recordGroupChange = (before: Group[], after: Group[]) => {
+    if (before === after) return;
+    const ws = active();
+    const change = withHistory([], ws.connectors, ws.connectors, before, after);
+    set((state) => ({
+      past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+      future: [],
+    }));
+  };
+
+  const ctx: SliceContext = { set, get, active, updateActive, commitResources, recordGroupChange, setViewInternal };
 
   return {
     hydrated: false,
@@ -2199,8 +2307,9 @@ useCanvas.subscribe((state, previous) => {
   if (!state.loadFailed) saver.schedule({
     workspaces: state.workspaces,
     activeWorkspaceId: state.activeWorkspaceId,
-    boards: state.boards,
+    boards: boardsForSave(state),
     activeBoardId: state.activeBoardId,
+    boardByWorkspace: state.boardByWorkspace,
     boardHistory: state.boardHistory,
     pdfViews: state.pdfViews,
     bookViews: state.bookViews,
@@ -2231,15 +2340,20 @@ export function hiddenResourceIds(workspace: Workspace): Set<string> {
   const hidden = hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
   // Mind-map collapse is derived from the current tree: a child added to a
   // collapsed branch is hidden too, and expanding always un-hides everything.
-  const edges = workspace.connectors.map((connector) => ({
-    from: connector.from,
-    to: connector.to,
-    fromSide: connector.fromSide,
-    toSide: connector.toSide,
-  }));
+  // Only mind-map → mind-map links describe a collapsible branch. Ordinary
+  // connectors to PDFs/notes must not hide those windows.
+  const mindmapIds = new Set(workspace.resources.filter((resource) => resource.mindmap).map((resource) => resource.id));
+  const edges = workspace.connectors
+    .filter((connector) => mindmapIds.has(connector.from) && mindmapIds.has(connector.to))
+    .map((connector) => ({
+      from: connector.from,
+      to: connector.to,
+      fromSide: connector.fromSide,
+      toSide: connector.toSide,
+    }));
   for (const resource of workspace.resources) {
     if (resource.mindmap?.collapsed) {
-      for (const id of mapDescendants(edges, resource.id)) hidden.add(id);
+      for (const id of mapDescendants(edges, resource.id)) if (mindmapIds.has(id)) hidden.add(id);
     }
   }
   return hidden;

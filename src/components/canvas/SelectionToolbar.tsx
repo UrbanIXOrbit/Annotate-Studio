@@ -51,7 +51,7 @@ export default function SelectionToolbar({ containerRef }: { containerRef: RefOb
   const items = selectedIds
     .map((id) => workspace.resources.find((r) => r.id === id))
     .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r!.minimized && !hidden.has(r!.id));
-  if (items.length < 2 || workspace.resources.some((r) => r.maximized)) return null;
+  if (items.length < 2 || items.some((r) => r.maximized)) return null;
 
   const ids = items.map((r) => r.id);
   const cards = items.filter((r) => r.type === 'card');

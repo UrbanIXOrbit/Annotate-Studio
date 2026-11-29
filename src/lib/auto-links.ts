@@ -31,7 +31,7 @@ export function normalizeConcept(title: string): string | null {
     .replace(/\.(md|markdown|txt|pdf|epub|docx?)$/i, '')
     .replace(/[^\p{L}\p{N}\s-]/gu, ' ')
     .trim()
-    .toLocaleLowerCase();
+    .toLowerCase();
   const key = cleaned.replace(/\s+/g, ' ');
   if (key.length < 3 || key.length > 80) return null;
   if (GENERIC.has(key)) return null;

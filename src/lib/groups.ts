@@ -36,6 +36,11 @@ const COLOR_NAMES: Record<string, string> = {
 
 export const colorName = (color: string | undefined) => (color ? (COLOR_NAMES[color.toLowerCase()] ?? 'Other') : 'No colour');
 
+/** A group title that only repeats its colour is redundant on the canvas, where the dot already shows it. */
+export function isColorLabel(title: string, color: string | undefined): boolean {
+  return !!color && title.trim().toLowerCase() === colorName(color).toLowerCase();
+}
+
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /** Validate groups loaded from disk: unknown cards are dropped, a card keeps only its first group, empty groups vanish. */
@@ -55,12 +60,17 @@ export function migrateGroups(raw: unknown, validIds: ReadonlySet<string>, makeI
     unique.forEach((id) => taken.add(id));
     let id = typeof data.id === 'string' && data.id && !ids.has(data.id) ? data.id : makeId();
     ids.add(id);
+    const sourceProperty = typeof data.sourceProperty === 'string' && data.sourceProperty.trim()
+      ? data.sourceProperty.trim().slice(0, 80)
+      : null;
+    const sourceValue = typeof data.sourceValue === 'string' ? data.sourceValue.slice(0, 200) : '';
     groups.push({
       id,
       title: typeof data.title === 'string' && data.title.trim() ? data.title.trim().slice(0, 80) : `Group ${groups.length + 1}`,
       color: typeof data.color === 'string' && HEX.test(data.color) ? data.color : CARD_COLORS[0],
       members: unique,
       collapsed: data.collapsed === true,
+      ...(sourceProperty ? { sourceProperty, sourceValue } : {}),
     });
   }
   return groups;

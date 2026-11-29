@@ -2,10 +2,12 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { Check, FolderOpen, Loader2, Mic, Pause, Play, Square } from 'lucide-react';
+import { Check, ChevronDown, FolderOpen, Loader2, Mic, Pause, Play, Square } from 'lucide-react';
 import { activeWorkspace, useCanvas } from '@/store/canvas';
 import {
   setAudioRecordingPaused,
+  listAudioInputDevices,
+  audioRecorderLevel,
   startAudioRecording,
   stopAudioRecording,
   grantExternalPath,
@@ -33,7 +35,13 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
   const [duration, setDuration] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const startingRef = useRef(false);
+  const startedAtRef = useRef(0);
+  const elapsedRef = useRef(0);
   const [savedPath, setSavedPath] = useState<string | null>(null);
+  const [devices, setDevices] = useState<string[]>([]);
+  const savedDevice = useSettings((state) => state.recordingDevice);
+  const [device, setDevice] = useState(savedDevice);
+  const [level, setLevel] = useState(0);
 
   const chooseFolder = useCallback(async () => {
     try {
@@ -78,10 +86,48 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
     }
   }, [name, resource, resourceId]);
 
+  // Wall-clock elapsed time: timer ticks drift and can lose time in the background.
   useEffect(() => {
-    if (status !== 'recording') return;
-    const interval = window.setInterval(() => setDuration((value) => value + 1000), 1000);
-    return () => window.clearInterval(interval);
+    if (status === 'recording') {
+      startedAtRef.current = Date.now();
+      const tick = () => setDuration(elapsedRef.current + (Date.now() - startedAtRef.current));
+      const interval = window.setInterval(tick, 250);
+      tick();
+      return () => window.clearInterval(interval);
+    }
+    if (startedAtRef.current) {
+      elapsedRef.current += Date.now() - startedAtRef.current;
+      startedAtRef.current = 0;
+      setDuration(elapsedRef.current);
+    }
+  }, [status]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void listAudioInputDevices()
+      .then((names) => {
+        if (cancelled) return;
+        setDevices(names);
+        if (!savedDevice && names.length > 0) setDevice(names[0]);
+      })
+      .catch(() => undefined);
+    return () => { cancelled = true; };
+  }, [savedDevice]);
+
+  useEffect(() => {
+    if (status !== 'recording' && status !== 'paused') {
+      setLevel(0);
+      return;
+    }
+    let cancelled = false;
+    const poll = () => {
+      void audioRecorderLevel()
+        .then((value) => !cancelled && setLevel(value))
+        .catch(() => undefined);
+    };
+    const interval = window.setInterval(poll, 80);
+    poll();
+    return () => { cancelled = true; window.clearInterval(interval); };
   }, [status]);
 
   const start = async () => {
@@ -102,10 +148,10 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
     }
     try {
       setError(null);
-      const device = await startAudioRecording(folder, name.trim());
+      const usedDevice = await startAudioRecording(folder, name.trim(), device || undefined);
       setDuration(0);
       setStatus('recording');
-      toast.success('Recording started', device ? `Recording via ${device}` : undefined);
+      toast.success('Recording started', usedDevice ? `Recording via ${usedDevice}` : undefined);
     } catch (reason) {
       setError(reason instanceof Error ? reason.message : String(reason));
       setStatus('ready');
@@ -136,7 +182,12 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
   };
 
   if (!resource) return null;
-  const time = new Date(duration).toISOString().slice(14, 19);
+  const totalSeconds = Math.floor(duration / 1000);
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (value: number) => String(value).padStart(2, '0');
+  const time = `${pad(hours)}:${pad(minutes)}:${pad(seconds)}`;
   const active = status === 'recording' || status === 'paused';
   return (
     <div className="recorder-window">
@@ -144,10 +195,41 @@ export default function RecorderWindow({ resourceId }: { resourceId: string }) {
       <label className="recorder-name-label">Recording name
         <input value={name} disabled={status === 'saving'} onChange={(event) => setName(event.target.value)} placeholder="Recording name" />
       </label>
+      {devices.length > 0 && (
+        <div className="recorder-mic">
+          <div className="recorder-mic-label">
+            <span className="recorder-mic-icon"><Mic size={14} /></span>
+            <div>
+              <strong>Preferred microphone</strong>
+              <span className="recorder-mic-note">Used for every recording until you change it.</span>
+            </div>
+          </div>
+          <div className="recorder-mic-select">
+            <select
+              id="recorder-mic"
+              value={device}
+              disabled={status !== 'ready'}
+              onChange={(event) => { setDevice(event.target.value); updateSettings({ recordingDevice: event.target.value }); }}
+              aria-label="Preferred microphone"
+            >
+              {!devices.includes(device) && device && <option value={device}>{device} (not connected)</option>}
+              {devices.map((name) => <option key={name} value={name}>{name}</option>)}
+            </select>
+            <ChevronDown size={14} aria-hidden />
+          </div>
+        </div>
+      )}
       <div className={`recorder-wave${status === 'recording' ? ' is-recording' : ''}`} aria-label="Microphone recording status">
-        {Array.from({ length: 30 }, (_, index) => <span key={index} />)}
+        {Array.from({ length: 30 }, (_, index) => (
+          <span
+            key={index}
+            style={{
+              height: `${18 + Math.round(level * 82 * (0.45 + 0.55 * Math.abs(Math.sin((index + 1) * 1.7))))}%`,
+            }}
+          />
+        ))}
       </div>
-      <div className="recorder-status-row"><span className={status === 'recording' ? 'recorder-live' : ''}>{status === 'recording' ? 'Recording' : status === 'paused' ? 'Paused' : status === 'saving' ? 'Saving' : status === 'starting' ? 'Starting' : 'Ready'}</span><time>{time}</time></div>
+      <div className="recorder-status-row"><span className={status === 'recording' ? 'recorder-live' : ''}>{status === 'recording' ? 'Recording' : status === 'paused' ? 'Paused' : status === 'saving' ? 'Saving' : status === 'starting' ? 'Starting' : 'Ready'}</span><time dateTime={`PT${totalSeconds}S`}>{time}</time></div>
       {error && <p className="recorder-error">{error}</p>}
       {savedPath && (
         <button type="button" className="btn btn-ghost btn-sm" onClick={() => void attachSaved()}>

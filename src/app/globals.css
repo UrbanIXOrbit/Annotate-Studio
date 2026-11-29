@@ -12246,6 +12246,10 @@ input[type='checkbox'] {
   display: none;
 }
 
+.cw-mindmap .cw-actions {
+  margin-left: auto;
+}
+
 .mindmap-add-note {
   align-self: flex-start;
   margin: 2px 12px;
@@ -12881,4 +12885,141 @@ input[type='checkbox'] {
   text-overflow: ellipsis;
   white-space: nowrap;
   font-size: 12px;
+}
+
+.cw-star-active {
+  color: var(--warning);
+}
+
+.image-window {
+  flex-direction: column;
+  cursor: default;
+}
+
+.image-window-tools {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  align-self: flex-end;
+  margin: 6px;
+  padding: 2px;
+  border-radius: var(--radius-sm);
+  background: var(--bg-card);
+  border: 1px solid var(--border);
+}
+
+.image-window-zoom {
+  min-width: 42px;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.image-window-stage {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-height: 0;
+  overflow: auto;
+  cursor: zoom-in;
+}
+
+.image-window-stage img {
+  transform-origin: center center;
+  transition: transform 0.12s ease;
+}
+
+.video-capture {
+  align-self: flex-start;
+  margin: 6px;
+}
+
+.recorder-mic {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 2px 0;
+}
+
+.recorder-mic-label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.recorder-mic-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  color: var(--primary);
+}
+
+.recorder-mic-label strong {
+  display: block;
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.recorder-mic-note {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 11px;
+  line-height: 1.35;
+}
+
+.recorder-mic-select {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex: 1 1 180px;
+  max-width: 240px;
+  min-width: 0;
+}
+
+.recorder-mic-select select {
+  width: 100%;
+  height: 34px;
+  padding: 0 30px 0 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-pill);
+  appearance: none;
+  background: color-mix(in srgb, var(--primary) 8%, var(--bg-card));
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12.5px;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+.recorder-mic-select select:hover {
+  border-color: var(--border);
+}
+
+.recorder-mic-select select:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+.recorder-mic-select select:focus-visible {
+  border-color: var(--primary);
+  outline: 2px solid color-mix(in srgb, var(--primary) 35%, transparent);
+  outline-offset: 1px;
+}
+
+.recorder-mic-select > svg {
+  position: absolute;
+  right: 11px;
+  color: var(--text-muted);
+  pointer-events: none;
 }

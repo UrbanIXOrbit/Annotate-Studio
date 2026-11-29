@@ -21,5 +21,5 @@ export const useFocus = create<FocusStore>((set) => ({
 }));
 
 export function isFocusTarget(type: string): boolean {
-  return type === 'pdf' || type === 'book';
+  return type === 'pdf' || type === 'book' || type === 'card';
 }

@@ -9,6 +9,7 @@ import {
   bucketBySource,
   collapsedRect,
   colorName,
+  isColorLabel,
   defaultGroupColor,
   defaultGroupTitle,
   frameRect,
@@ -26,6 +27,16 @@ const group = (id: string, members: string[], extra: Partial<Group> = {}): Group
 const box = (x: number, y: number, width = 320, height = 200) => ({ x, y, width, height });
 let n = 0;
 const makeId = () => `new-${++n}`;
+
+test('loading keeps generated-group metadata', () => {
+  const [group] = migrateGroups(
+    [{ id: 'g1', title: 'Done', members: ['a'], sourceProperty: 'Status', sourceValue: 'Done' }],
+    new Set(['a']),
+    makeId,
+  );
+  assert.equal(group.sourceProperty, 'Status');
+  assert.equal(group.sourceValue, 'Done');
+});
 
 test('loading drops unknown cards, repeated membership, empty and malformed groups', () => {
   const valid = new Set(['a', 'b', 'c']);
@@ -115,6 +126,9 @@ test('cards bucket by book and by colour', () => {
   assert.equal(colorName('#22C55E'), 'Green');
   assert.equal(colorName(undefined), 'No colour');
   assert.equal(colorName('#123456'), 'Other');
+  assert.equal(isColorLabel('Green', '#22c55e'), true);
+  assert.equal(isColorLabel('Social Planning', '#22c55e'), false);
+  assert.equal(isColorLabel('Green', undefined), false);
 });
 
 // Two cards at x=100 and x=500 (320 wide, 200 tall): the frame spans x 72..848, y 32..328+.

@@ -1,6 +1,6 @@
 'use client';
 
-import { activeWorkspace, useCanvas, type Resource } from '@/store/canvas';
+import { activeWorkspace, screenToWorld, useCanvas, type Resource } from '@/store/canvas';
 import { useSettings } from '@/store/settings';
 import { autoSides, childPosition, childrenOf, descendants, layoutRadial, layoutTree, parentOf, rootsOf, type MapBox, type MapDirection } from './mindmap';
 
@@ -29,14 +29,32 @@ function focusNode(id: string) {
 /** Start a new mind map with one root node at the centre of the viewport. */
 export function createMindmap(): string | null {
   const state = useCanvas.getState();
-  const view = activeWorkspace(state).view;
+  const workspace = activeWorkspace(state);
+  const view = workspace.view;
   const { viewport } = state;
-  const center = {
-    x: view.x + viewport.width / 2 / view.zoom,
-    y: view.y + viewport.height / 2 / view.zoom,
-  };
+  let center = screenToWorld(view, { x: viewport.width / 2, y: viewport.height / 2 });
+  // Place a new root beside existing roots instead of on top of them.
+  const existing = nodes();
+  const edges = workspace.connectors.map((connector) => ({
+    from: connector.from, to: connector.to, fromSide: connector.fromSide, toSide: connector.toSide,
+  }));
+  const rootIds = rootsOf(edges, new Set(existing.map((node) => node.id)));
+  const roots = rootIds.map((id) => existing.find((node) => node.id === id)).filter((node): node is Resource => !!node);
+  let sideBySide: { x: number; y: number } | null = null;
+  if (roots.length > 0) {
+    const rightmost = roots.reduce((a, b) => (b.x + b.width > a.x + a.width ? b : a));
+    const middleY = roots.reduce((sum, node) => sum + node.y + node.height / 2, 0) / roots.length;
+    center = { x: rightmost.x + rightmost.width + 250, y: middleY };
+    sideBySide = { x: Math.round(rightmost.x + rightmost.width + 90), y: Math.round(middleY - 100) };
+  }
   const id = state.addCard({ title: 'Main idea', content: '', color: NODE_COLOR, center });
   state.updateResource(id, { mindmap: {}, title: 'Main idea' });
+  if (sideBySide) {
+    // The generic collision planner keeps new items on screen and stacks them;
+    // roots should sit in a readable row instead.
+    state.placeResources({ [id]: sideBySide }, { reconcile: false, record: false });
+    state.fitToContent([...rootIds, id]);
+  }
   state.select(id);
   focusNode(id);
   return id;

@@ -273,7 +273,7 @@ export default function CardLibraryTab() {
         y: Math.round(center.y - (rows * cellHeight) / 2 + Math.floor(index / columns) * cellHeight),
       };
     });
-    canvas.placeResources(positions, { reconcile: false });
+    canvas.placeResources(positions, { reconcile: false, record: false });
     useApp.getState().setView('canvas');
     useCanvas.getState().focusResource(selectedIds[0]);
     toast.success(`Grouped ${selectedIds.length} cards`, 'Arranged and shown on the canvas');

@@ -17,6 +17,7 @@ import {
   Newspaper,
   Pencil,
   ScanSearch,
+  Star,
   StickyNote,
   X,
 } from 'lucide-react';
@@ -40,7 +41,7 @@ import { exportMindmap } from '@/lib/mindmap-export';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { promptDialog } from '@/store/dialogs';
 import { renameFile } from '@/lib/workspace-actions';
-import { baseName, copyText, cn, stripExtension } from '@/lib/utils';
+import { baseName, copyText, cn, stripExtension, isEditableTarget } from '@/lib/utils';
 import { setContentWindow } from '@/lib/window-keys';
 import { setLiveRect } from '@/lib/live-rects';
 import { dragWindows, linkedComponent } from '@/lib/drag-windows';
@@ -467,16 +468,14 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         },
       );
     }
-    if (!isCard) {
-      items.push(
-        {
-          label: resource.maximized ? 'Restore size' : 'Maximize',
-          icon: resource.maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />,
-          onSelect: () => canvas.toggleMaximize(resource.id),
-        },
-        { label: 'Minimize', icon: <Minus size={13} />, onSelect: () => canvas.toggleMinimize(resource.id) },
-      );
-    }
+    items.push(
+      {
+        label: resource.maximized ? 'Restore size' : 'Maximize',
+        icon: resource.maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />,
+        onSelect: () => canvas.toggleMaximize(resource.id),
+      },
+      { label: 'Minimize', icon: <Minus size={13} />, onSelect: () => canvas.toggleMinimize(resource.id) },
+    );
     items.push({ label: 'Zoom to window', icon: <ScanSearch size={13} />, onSelect: () => canvas.fitToContent([resource.id]) });
     if (resource.filePath) {
       items.push({
@@ -511,8 +510,9 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
     // Mind-map node shortcuts work while the node or its label is focused.
     if (resource.type === 'card' && resource.mindmap) {
       const target = event.target as HTMLElement;
+      const editable = isEditableTarget(event.target);
       const inLabel = !!target.closest?.('.mindmap-label');
-      if (event.key === 'Tab' && !event.shiftKey) {
+      if (event.key === 'Tab' && !event.shiftKey && !editable) {
         event.preventDefault();
         addChild(resource.id);
         return;
@@ -522,7 +522,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         addSibling(resource.id);
         return;
       }
-      if (event.key === 'F2') {
+      if (event.key === 'F2' && !editable) {
         event.preventDefault();
         (target.querySelector?.('.mindmap-label') as HTMLInputElement | null)?.focus();
         return;
@@ -530,19 +530,22 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       if (!event.ctrlKey && !event.metaKey) {
         const arrow = event.key as 'ArrowLeft' | 'ArrowRight' | 'ArrowUp' | 'ArrowDown';
         if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)
-          && !inLabel
+          && !editable
           && navigateMindmap(resource.id, arrow)) {
           event.preventDefault();
           return;
         }
       }
-      const key = event.key.toLowerCase();
-      if (key === 'l') { event.preventDefault(); layoutMindmap(useSettings.getState().mindmapDirection); return; }
-      if (key === 'c') { event.preventDefault(); toggleBranch(resource.id); return; }
-      if (event.key === 'Delete' || event.key === 'Backspace') {
-        event.preventDefault();
-        deleteNode(resource.id);
-        return;
+      // Never treat text-editing keystrokes as map commands.
+      if (!editable) {
+        const key = event.key.toLowerCase();
+        if (key === 'l') { event.preventDefault(); layoutMindmap(useSettings.getState().mindmapDirection); return; }
+        if (key === 'c') { event.preventDefault(); toggleBranch(resource.id); return; }
+        if (event.key === 'Delete' || event.key === 'Backspace') {
+          event.preventDefault();
+          deleteNode(resource.id);
+          return;
+        }
       }
     }
 
@@ -639,6 +642,17 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
           </span>
         )}
         <div className="cw-actions" data-no-drag>
+          {resource.mindmap && (
+            <button
+              type="button"
+              className={cn('icon-btn icon-btn-sm', resource.starred && 'cw-star-active')}
+              onClick={() => useCanvas.getState().toggleCardStar(resource.id)}
+              title={resource.starred ? 'Remove star' : 'Star this idea'}
+              aria-label={resource.starred ? 'Remove star' : 'Star this idea'}
+            >
+              <Star size={13} fill={resource.starred ? 'currentColor' : 'none'} />
+            </button>
+          )}
           {resource.filePath && resource.type !== 'image' && resource.type !== 'audiobook' && resource.type !== 'video' && (
             <AiActionsButton path={resource.filePath} title={resource.title} resourceId={resource.id} />
           )}
@@ -656,27 +670,23 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
               {focused ? <Minimize2 size={13} /> : <Maximize size={13} />}
             </button>
           )}
-          {resource.type !== 'card' && (
-            <>
-              <button
-                type="button"
-                className="icon-btn icon-btn-sm"
-                onClick={() => useCanvas.getState().toggleMinimize(resource.id)}
-                title="Minimize" aria-label="Minimize"
-              >
-                <Minus size={14} />
-              </button>
-              <button
-                type="button"
-                className="icon-btn icon-btn-sm"
-                onClick={() => useCanvas.getState().toggleMaximize(resource.id)}
-                title={resource.maximized ? 'Restore (Esc)' : 'Maximize'}
-                aria-label={resource.maximized ? 'Restore window' : 'Maximize window'}
-              >
-                {resource.maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
-              </button>
-            </>
-          )}
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            onClick={() => useCanvas.getState().toggleMinimize(resource.id)}
+            title="Minimize" aria-label="Minimize"
+          >
+            <Minus size={14} />
+          </button>
+          <button
+            type="button"
+            className="icon-btn icon-btn-sm"
+            onClick={() => useCanvas.getState().toggleMaximize(resource.id)}
+            title={resource.maximized ? 'Restore (Esc)' : 'Maximize'}
+            aria-label={resource.maximized ? 'Restore window' : 'Maximize window'}
+          >
+            {resource.maximized ? <Minimize2 size={13} /> : <Maximize2 size={13} />}
+          </button>
           <button
             type="button"
             className="icon-btn icon-btn-sm icon-btn-danger"

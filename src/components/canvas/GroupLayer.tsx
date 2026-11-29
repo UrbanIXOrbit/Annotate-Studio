@@ -7,7 +7,7 @@ import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { dragWindows } from '@/lib/drag-windows';
 import { collapsedRect, frameRect, type Group } from '@/lib/groups';
 import { CARD_COLORS } from '@/lib/cards';
-import { colorName } from '@/lib/groups';
+import { colorName, isColorLabel } from '@/lib/groups';
 import { groupMenu } from '@/lib/group-actions';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { cn } from '@/lib/utils';
@@ -138,11 +138,11 @@ export default function GroupLayer() {
               />
               {editing === group.id ? (
                 <TitleEditor initial={group.title} onDone={(value) => commitTitle(group, value)} />
-              ) : (
+              ) : !isColorLabel(group.title, group.color) ? (
                 <span className="group-title" title="Double-click to rename" dir="auto">
                   {group.title}
                 </span>
-              )}
+              ) : null}
               <span className="group-count" title={`${group.members.length} item${group.members.length === 1 ? '' : 's'}`}>
                 {group.members.length}
               </span>

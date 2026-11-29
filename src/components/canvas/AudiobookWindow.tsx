@@ -1,9 +1,10 @@
 'use client';
 
 import React, { memo, useEffect, useRef, useState } from 'react';
-import { AlertTriangle, Headphones, Loader2, SkipBack, SkipForward } from 'lucide-react';
+import { AlertTriangle, Headphones, Loader2, SkipBack, SkipForward, StickyNote } from 'lucide-react';
 import { activeWorkspace, useCanvas, type AudioTrack } from '@/store/canvas';
 import { readExternalFileBytes, readFileBytes } from '@/lib/tauri-commands';
+import { captureMediaMoment } from '@/lib/media-capture';
 
 function AudiobookWindow({ resourceId }: { resourceId: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === resourceId));
@@ -127,6 +128,19 @@ function AudiobookWindow({ resourceId }: { resourceId: string }) {
         <div ref={audioHostRef} className="audiobook-audio-host" />
         <button type="button" className="icon-btn icon-btn-sm" title="Next track" aria-label="Next track" disabled={activeIndex >= tracks.length - 1 || loading} onClick={() => goTo(activeIndex + 1)}>
           <SkipForward size={15} />
+        </button>
+        <button
+          type="button"
+          className="icon-btn icon-btn-sm"
+          title="Capture this moment as a card"
+          aria-label="Capture this moment as a card"
+          disabled={loading}
+          onClick={() => {
+            const media = audioHostRef.current?.querySelector('audio, video') as HTMLMediaElement | null;
+            captureMediaMoment(resource.title, resource.filePath ?? '', media?.currentTime ?? 0);
+          }}
+        >
+          <StickyNote size={14} />
         </button>
       </div>
       {loading && <div className="audiobook-status"><Loader2 size={15} className="spin" /> Preparing Readium audiobook…</div>}

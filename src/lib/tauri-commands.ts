@@ -212,8 +212,10 @@ export interface SavedExternalRecording {
   path: string;
   name: string;
 }
-export const startAudioRecording = (directory: string, name: string) =>
-  call<string>('start_audio_recording', { directory, name });
+export const listAudioInputDevices = () => call<string[]>('list_audio_input_devices');
+export const audioRecorderLevel = () => call<number>('audio_recorder_level');
+export const startAudioRecording = (directory: string, name: string, deviceName?: string) =>
+  call<string>('start_audio_recording', { directory, name, deviceName: deviceName ?? null });
 export const setAudioRecordingPaused = (paused: boolean) =>
   call<void>('set_audio_recording_paused', { paused });
 export const stopAudioRecording = (saveAs?: string) =>
