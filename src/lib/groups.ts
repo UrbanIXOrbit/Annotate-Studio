@@ -17,6 +17,8 @@ export interface Group {
   sourceProperty?: string;
   /** Property value this generated group represents (empty = no value). */
   sourceValue?: string;
+  /** A named canvas section shown in the table of contents. */
+  section?: boolean;
 }
 
 export const GROUP_PAD = 28;
@@ -71,6 +73,7 @@ export function migrateGroups(raw: unknown, validIds: ReadonlySet<string>, makeI
       members: unique,
       collapsed: data.collapsed === true,
       ...(sourceProperty ? { sourceProperty, sourceValue } : {}),
+      ...(data.section === true ? { section: true } : {}),
     });
   }
   return groups;

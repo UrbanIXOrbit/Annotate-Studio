@@ -390,6 +390,9 @@ export interface WorkspacesSlice {
   createGroup: (ids: string[], title?: string) => string | null;
   ungroup: (groupId: string) => void;
   renameGroup: (groupId: string, title: string) => void;
+  toggleGroupSection: (groupId: string) => void;
+  /** Create a named group that is also a canvas section. */
+  createSection: (ids: string[], title: string) => string | null;
   setGroupColor: (groupId: string, color: string) => void;
   toggleGroupCollapsed: (groupId: string) => void;
   addToGroup: (groupId: string, ids: string[]) => void;
@@ -2050,6 +2053,23 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       recordGroupChange(workspace.groups, groups);
       get().recordActivity(`Grouped ${members.length} items`, members);
       return group.id;
+    },
+    toggleGroupSection: (groupId) => {
+      const workspace = active();
+      const group = workspace.groups.find((candidate) => candidate.id === groupId);
+      if (!group) return;
+      const groups = workspace.groups.map((candidate) =>
+        candidate.id === groupId ? { ...candidate, section: !candidate.section } : candidate,
+      );
+      updateActive((current) => ({ ...current, groups }));
+      recordGroupChange(workspace.groups, groups);
+      get().recordActivity(group.section ? 'Removed a canvas section' : 'Created a canvas section', group.members);
+    },
+    createSection: (ids, title) => {
+      const id = get().createGroup(ids, title);
+      if (!id) return null;
+      get().toggleGroupSection(id);
+      return id;
     },
     ungroup: (groupId) => {
       const workspace = active();

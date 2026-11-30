@@ -13075,3 +13075,258 @@ input[type='checkbox'] {
   flex: 1;
   min-width: 0;
 }
+
+/* Canvas sections table of contents */
+.sections-panel {
+  position: absolute;
+  top: 52px;
+  left: 10px;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  width: 264px;
+  max-height: calc(100% - 72px);
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--bg-card);
+  box-shadow: var(--shadow-lg);
+}
+
+.sections-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 13px;
+}
+
+.sections-hint,
+.sections-empty {
+  margin: 8px 0;
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.sections-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  overflow: auto;
+  min-height: 0;
+}
+
+.section-row {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  padding: 3px;
+  border-radius: var(--radius-sm);
+}
+
+.section-row:hover {
+  background: var(--bg-elevated);
+}
+
+.section-jump {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex: 1;
+  min-width: 0;
+  padding: 4px;
+  border: none;
+  background: none;
+  color: var(--text-primary);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.section-dot {
+  flex-shrink: 0;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.section-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.section-count {
+  color: var(--text-muted);
+  font-size: 10px;
+}
+
+.sections-create {
+  margin-top: 10px;
+  align-self: flex-start;
+}
+
+.minimap-tools {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  z-index: 2;
+}
+
+.minimap-tools button {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-xs);
+  background: var(--bg-card);
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+
+.minimap-tools button:hover {
+  color: var(--primary);
+}
+
+.minimap-expanded {
+  right: 20px;
+  bottom: 20px;
+  padding: 8px;
+}
+
+.minimap-window-title {
+  display: block;
+  padding: 2px 4px;
+  overflow: hidden;
+  color: var(--text-primary);
+  font-size: 9px;
+  line-height: 1.2;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.minimap-ruler {
+  position: relative;
+  margin-top: 6px;
+}
+
+.minimap-ruler-track {
+  position: relative;
+  height: 30px;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-surface);
+  cursor: ew-resize;
+  touch-action: none;
+}
+
+.minimap-ruler-track:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.minimap-ruler-graduations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+}
+
+.minimap-ruler-major-path,
+.minimap-ruler-minor-path {
+  fill: none;
+  stroke: var(--border-strong);
+  stroke-width: 1;
+}
+
+.minimap-ruler-minor-path {
+  opacity: 0.55;
+}
+
+.minimap-ruler-graduations text {
+  fill: var(--text-muted);
+  font-size: 8px;
+}
+
+.minimap-ruler-band {
+  position: absolute;
+  top: 2px;
+  height: 26px;
+  border: 1px solid var(--primary);
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  pointer-events: none;
+}
+
+.minimap-ruler-mark {
+  position: absolute;
+  height: 10px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.minimap-ruler-mark:hover,
+.minimap-ruler-mark:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--text-primary);
+}
+
+.minimap-ruler-scale {
+  display: block;
+  margin-top: 2px;
+  color: var(--text-muted);
+  font-size: 9px;
+  text-align: right;
+}
+
+.minimap-ruler-tooltip {
+  position: absolute;
+  bottom: 38px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  max-width: 180px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: var(--text-primary);
+  color: var(--bg-card);
+  font-size: 11px;
+  pointer-events: none;
+}
+
+.minimap-ruler-tooltip small {
+  opacity: 0.75;
+  font-size: 9px;
+}
+
+.minimap-ruler-hint {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 100%;
+  margin-top: 4px;
+  padding: 4px 0;
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  font-size: 9.5px;
+  cursor: pointer;
+}
+
+.minimap-ruler-hint:hover,
+.minimap-ruler-hint:focus-visible {
+  border-color: var(--primary);
+  color: var(--primary);
+}

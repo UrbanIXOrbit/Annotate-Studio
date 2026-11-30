@@ -18,6 +18,7 @@ import {
   Mic,
   Minus,
   NotebookPen,
+  PanelLeft,
   Newspaper,
   Plus,
   Redo2,
@@ -27,6 +28,7 @@ import {
 } from 'lucide-react';
 import CanvasViewport from './CanvasViewport';
 import MindmapOutlinePanel from './MindmapOutlinePanel';
+import SectionPanel from './SectionPanel';
 import BoardSwitcher from './BoardSwitcher';
 import ActivityPanel from './ActivityPanel';
 import Popover from '@/components/ui/Popover';
@@ -36,6 +38,7 @@ import { useApp } from '@/store/app';
 import { useSettings } from '@/store/settings';
 import { createMindmap } from '@/lib/mindmap-actions';
 import { useOutlinePanel } from '@/store/outline-panel';
+import { useSectionsPanel } from '@/store/sections-panel';
 import { addWebArticle, createNewNote, pickAndImport } from '@/lib/workspace-actions';
 import { cn } from '@/lib/utils';
 import { openShortcuts } from '@/lib/help';
@@ -45,6 +48,8 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
   const anchorRef = useRef<HTMLButtonElement>(null);
   const canvas = useCanvas.getState;
   const atPointer = useSettings((state) => state.newItemAtPointer);
+  const sectionsOpen = useSectionsPanel((state) => state.open);
+  const toggleSections = useSectionsPanel((state) => state.toggle);
   const updateSettings = useSettings((state) => state.update);
 
   return (
@@ -90,6 +95,8 @@ function CanvasToolbar() {
   const locked = useCanvas((state) => state.locked);
   const chatOpen = useApp((state) => state.chatOpen);
   const toggleChat = useApp((state) => state.toggleChat);
+  const sectionsOpen = useSectionsPanel((state) => state.open);
+  const toggleSections = useSectionsPanel((state) => state.toggle);
   const zoom = workspace.view.zoom;
   const frozen = locked || workspace.resources.some((r) => r.maximized);
   const hasWindows = workspace.resources.some((r) => !r.minimized);
@@ -146,6 +153,17 @@ function CanvasToolbar() {
       </button>
       <ActivityPanel asToolbarButton />
       <div className="toolbar-divider" />
+      <button
+        type="button"
+        className={cn('toolbar-btn', sectionsOpen && 'toolbar-btn-active')}
+        onClick={toggleSections}
+        title="Canvas sections"
+        aria-label="Canvas sections"
+        aria-pressed={sectionsOpen}
+      >
+        <PanelLeft size={14} />
+        <span className="toolbar-label">Sections</span>
+      </button>
       <ArrangeMenu hasWindows={hasWindows} />
       <button type="button" className="toolbar-btn" onClick={() => canvas().undo()} disabled={!canUndo} title="Undo layout change (Ctrl+Z)" aria-label="Undo layout change (Ctrl+Z)">
         <Undo2 size={14} />
@@ -196,6 +214,7 @@ export default function CanvasZone() {
       <CanvasToolbar />
       <CanvasViewport />
       <MindmapOutlinePanel />
+      <SectionPanel />
     </div>
   );
 }

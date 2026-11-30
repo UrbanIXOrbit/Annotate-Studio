@@ -1,5 +1,5 @@
 import React from 'react';
-import { ChevronsDownUp, ChevronsUpDown, Columns3, LayoutGrid, Link2, MousePointer2, NotebookPen, Pencil, Rows3, Ungroup, Unlink2, Workflow } from 'lucide-react';
+import { ChevronsDownUp, ChevronsUpDown, Columns3, LayoutGrid, Link2, ListChecks, MousePointer2, NotebookPen, Pencil, Rows3, Ungroup, Unlink2, Workflow } from 'lucide-react';
 import { activeWorkspace, hiddenResourceIds, useCanvas } from '@/store/canvas';
 import { useCardsClip } from '@/store/cards-clip';
 import { toast } from '@/store/toast';
@@ -110,13 +110,18 @@ export function requestSendToNote(ids: string[], at: { x: number; y: number }, h
 const ICON = 14;
 
 /** The right-click / "⋯" menu of a group. */
-export function groupMenu(group: Group, extras: { rename: () => void; colors: MenuEntry[]; at?: { x: number; y: number } }): MenuEntry[] {
+export function groupMenu(group: Group, extras: { rename: () => void; colors: MenuEntry[]; at?: { x: number; y: number }; toggleSection?: () => void }): MenuEntry[] {
   const canvas = useCanvas.getState();
   const ids = group.members;
   const arrange = (layout: Layout) => arrangeIds(ids, { layout, order: 'position', spacing: 'normal' });
   const colors = extras.colors.map((entry) => (entry === 'separator' ? entry : { ...entry, label: `Colour: ${entry.label}` }));
   return [
     { label: 'Rename…', icon: <Pencil size={ICON} />, onSelect: extras.rename },
+    ...(extras.toggleSection ? [{
+      label: group.section ? 'Remove from sections' : 'Mark as section',
+      icon: <ListChecks size={ICON} />,
+      onSelect: extras.toggleSection,
+    }] : []),
     {
       label: group.collapsed ? 'Expand' : 'Collapse',
       icon: group.collapsed ? <ChevronsUpDown size={ICON} /> : <ChevronsDownUp size={ICON} />,

@@ -28,6 +28,13 @@ const box = (x: number, y: number, width = 320, height = 200) => ({ x, y, width,
 let n = 0;
 const makeId = () => `new-${++n}`;
 
+test('loading keeps the section flag', () => {
+  const [group] = migrateGroups([{ id: 'g1', title: 'Part One', members: ['a'], section: true }], new Set(['a']), makeId);
+  assert.equal(group.section, true);
+  const [plain] = migrateGroups([{ id: 'g2', members: ['a'] }], new Set(['a']), makeId);
+  assert.equal(plain.section, undefined);
+});
+
 test('loading keeps generated-group metadata', () => {
   const [group] = migrateGroups(
     [{ id: 'g1', title: 'Done', members: ['a'], sourceProperty: 'Status', sourceValue: 'Done' }],

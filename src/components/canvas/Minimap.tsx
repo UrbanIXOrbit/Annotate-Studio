@@ -1,14 +1,18 @@
 'use client';
 
-import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { Map as MapIcon, X } from 'lucide-react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Map as MapIcon, Maximize2, Ruler, X } from 'lucide-react';
 import { ZOOM_MAX, ZOOM_MIN, hiddenResourceIds, useActiveWorkspace, useCanvas, visibleWorldRect, type Resource } from '@/store/canvas';
 import { anchorPoint } from '@/lib/connectors';
 import { collapsedRect, frameRect } from '@/lib/groups';
+import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { clamp, cn } from '@/lib/utils';
+import { formatRulerLabel } from '@/lib/ruler-format';
 
 const WIDTH = 196;
 const HEIGHT = 128;
+const BIG_WIDTH = 520;
+const BIG_HEIGHT = 340;
 /** A window below this projected size is drawn at this size so it stays visible. */
 const MIN_SIZE = 4;
 /** How close to the map edge a held drag starts auto-panning, and how fast. */
@@ -16,6 +20,8 @@ const EDGE_MARGIN = 16;
 const EDGE_SPEED = 520;
 /** Map magnification: 1 = the whole content fits, up to 3x for busy canvases. */
 const MAP_MAX_ZOOM = 3;
+
+
 
 interface MinimapLayout {
   bounds: { x: number; y: number; width: number; height: number };
@@ -35,12 +41,12 @@ interface MapTransform {
 const MAP_FIT: MapTransform = { z: 1, tx: 0, ty: 0 };
 
 /** Keep the magnified map covering the surface (at fit, exactly the identity). */
-function clampTransform(t: MapTransform): MapTransform {
+function clampTransform(t: MapTransform, width: number, height: number): MapTransform {
   const z = clamp(t.z, 1, MAP_MAX_ZOOM);
   return {
     z,
-    tx: clamp(t.tx, WIDTH * (1 - z), 0),
-    ty: clamp(t.ty, HEIGHT * (1 - z), 0),
+    tx: clamp(t.tx, width * (1 - z), 0),
+    ty: clamp(t.ty, height * (1 - z), 0),
   };
 }
 
@@ -51,9 +57,23 @@ export default function Minimap() {
   const selectedConnectorId = useCanvas((state) => state.selectedConnectorId);
   // Collapsed state lives in the canvas store so the M shortcut can toggle it
   const collapsed = useCanvas((state) => state.minimapCollapsed);
+  const activeBoardId = useCanvas((state) => state.activeBoardId);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [surfaceEl, setSurfaceEl] = useState<HTMLDivElement | null>(null);
+  const attachSurface = useCallback((element: HTMLDivElement | null) => {
+    surfaceRef.current = element;
+    setSurfaceEl(element);
+  }, []);
   const [mapTransform, setMapTransform] = useState<MapTransform>(MAP_FIT);
+  const [expanded, setExpanded] = useState(false);
+  const liveVersion = useLiveRectVersion();
+  const [rulerHover, setRulerHover] = useState<{ left: number; title: string; sub: string } | null>(null);
+  const rulerRef = useRef<HTMLDivElement | null>(null);
+  const scrubFrameRef = useRef(0);
+  const scrubPointRef = useRef(0);
+
+  const width = expanded ? Math.min(BIG_WIDTH, Math.max(280, viewport.width - 60)) : WIDTH;
+  const height = expanded ? Math.min(BIG_HEIGHT, Math.max(180, viewport.height - 120)) : HEIGHT;
   // Event handlers (and the edge-pan tick) read this instead of the render
   // closure, so they always act on the current magnification.
   const transformRef = useRef(mapTransform);
@@ -67,6 +87,7 @@ export default function Minimap() {
   }, [workspace]);
   const view = workspace.view;
   const viewRect = visibleWorldRect(view, viewport);
+  const liveBox = (resource: Resource) => getLiveRect(resource.id) ?? resource;
 
   /** Whether a window currently appears on screen — used to dim the rest on the map. */
   const overlapsView = (r: { x: number; y: number; width: number; height: number }) =>
@@ -77,23 +98,24 @@ export default function Minimap() {
   // map; the viewport rectangle is simply clamped to the surface when the view
   // reaches past the content.
   const layout = useMemo((): MinimapLayout => {
-    const minX = Math.min(...visible.map((r) => r.x));
-    const minY = Math.min(...visible.map((r) => r.y));
-    const maxX = Math.max(...visible.map((r) => r.x + r.width));
-    const maxY = Math.max(...visible.map((r) => r.y + r.height));
+    const boxes = visible.map(liveBox);
+    const minX = Math.min(...boxes.map((r) => r.x));
+    const minY = Math.min(...boxes.map((r) => r.y));
+    const maxX = Math.max(...boxes.map((r) => r.x + r.width));
+    const maxY = Math.max(...boxes.map((r) => r.y + r.height));
     const pad = 60;
     const bounds = { x: minX - pad, y: minY - pad, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2 };
-    const scale = Math.min(WIDTH / bounds.width, HEIGHT / bounds.height);
-    const offsetX = (WIDTH - bounds.width * scale) / 2;
-    const offsetY = (HEIGHT - bounds.height * scale) / 2;
+    const scale = Math.min(width / bounds.width, height / bounds.height);
+    const offsetX = (width - bounds.width * scale) / 2;
+    const offsetY = (height - bounds.height * scale) / 2;
     return { bounds, scale, offsetX, offsetY };
-  }, [visible]);
+  }, [visible, width, height, liveVersion]);
 
-  const byId = useMemo(() => new Map(visible.map((r) => [r.id, r])), [visible]);
+  const byId = useMemo(() => new Map(visible.map((r) => [r.id, liveBox(r)])), [visible, liveVersion]);
 
   /** Group frames, computed exactly like GroupLayer does (minimized members excluded). */
   const groupFrames = useMemo(() => {
-    const rects = new Map(workspace.resources.filter((r) => !r.minimized).map((r) => [r.id, r]));
+    const rects = new Map(workspace.resources.filter((r) => !r.minimized).map((r) => [r.id, liveBox(r)]));
     return workspace.groups.flatMap((group) => {
       const boxes = group.members
         .map((id) => rects.get(id))
@@ -103,7 +125,7 @@ export default function Minimap() {
       if (!frame) return [];
       return [{ id: group.id, color: group.color, rect: group.collapsed ? collapsedRect(frame) : frame }];
     });
-  }, [workspace.resources, workspace.groups]);
+  }, [workspace.resources, workspace.groups, liveVersion]);
 
   /** Connector lines between windows that are on the map. */
   const connectorLines = useMemo(
@@ -119,11 +141,11 @@ export default function Minimap() {
     [workspace.connectors, byId, selectedConnectorId],
   );
 
-  // A different workspace starts from the fitted map again.
+  // A different workspace or board starts from the fitted map again.
   useEffect(() => {
     transformRef.current = MAP_FIT;
     setMapTransform(MAP_FIT);
-  }, [workspace.id]);
+  }, [workspace.id, activeBoardId]);
 
   const project = (r: { x: number; y: number; width: number; height: number }) => ({
     left: layout.offsetX + (r.x - layout.bounds.x) * layout.scale,
@@ -134,13 +156,13 @@ export default function Minimap() {
 
   const projectViewport = (r: { x: number; y: number; width: number; height: number }) => {
     const p = project(r);
-    const width = Math.max(MIN_SIZE, Math.min(p.width, WIDTH));
-    const height = Math.max(MIN_SIZE, Math.min(p.height, HEIGHT));
+    const w = Math.max(MIN_SIZE, Math.min(p.width, width));
+    const h = Math.max(MIN_SIZE, Math.min(p.height, height));
     return {
-      left: Math.max(0, Math.min(p.left, WIDTH - width)),
-      top: Math.max(0, Math.min(p.top, HEIGHT - height)),
-      width,
-      height,
+      left: Math.max(0, Math.min(p.left, width - w)),
+      top: Math.max(0, Math.min(p.top, height - h)),
+      width: w,
+      height: h,
     };
   };
 
@@ -191,13 +213,13 @@ export default function Minimap() {
       if (z === current.z) return;
       const tx = mapX - (mapX - current.tx) * (z / current.z);
       const ty = mapY - (mapY - current.ty) * (z / current.z);
-      const next = clampTransform({ z, tx, ty });
+      const next = clampTransform({ z, tx, ty }, width, height);
       transformRef.current = next;
       setMapTransform(next);
     };
     surfaceEl.addEventListener('wheel', onWheel, { passive: false });
     return () => surfaceEl.removeEventListener('wheel', onWheel);
-  }, [surfaceEl]);
+  }, [surfaceEl, width, height]);
 
   const updateEdgePan = (clientX: number, clientY: number, rect: DOMRect) => {
     const inside = clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom;
@@ -244,6 +266,119 @@ export default function Minimap() {
     if (dx || dy) useCanvas.getState().setView({ x: view.x + dx, y: view.y + dy, zoom: view.zoom });
   };
 
+  // The ruler axis covers both the items and the current view, so the visible
+  // slice stays meaningful even when the canvas is panned far from the content.
+  const rulerBounds = useMemo(() => {
+    const boxes = visible.map(liveBox);
+    const minX = Math.min(...boxes.map((box) => box.x), viewRect.x) - 60;
+    const maxX = Math.max(...boxes.map((box) => box.x + box.width), viewRect.x + viewRect.width) + 60;
+    return { x: minX, width: Math.max(120, maxX - minX) };
+  }, [visible, liveVersion, viewRect.x, viewRect.width]);
+
+  const ruler = useMemo(() => {
+    const span = Math.max(1, rulerBounds.width);
+    const rough = span / 8;
+    const magnitude = 10 ** Math.floor(Math.log10(rough));
+    let step = [1, 2, 5, 10].map((value) => value * magnitude).find((value) => value >= rough) ?? magnitude * 10;
+    // Grow the division until the whole axis fits in a small, exact number of
+    // marks — no truncation, so the printed scale always describes the ruler.
+    let majorStart = Math.ceil(rulerBounds.x / step);
+    let majorEnd = Math.floor((rulerBounds.x + span) / step);
+    while (majorEnd - majorStart + 1 > 24 && Number.isFinite(step)) {
+      step *= 2;
+      majorStart = Math.ceil(rulerBounds.x / step);
+      majorEnd = Math.floor((rulerBounds.x + span) / step);
+    }
+    const toLeft = (worldX: number) => ((worldX - rulerBounds.x) / span) * width;
+    const majorPath: string[] = [];
+    const minorPath: string[] = [];
+    const majorLabels: Array<{ x: number; left: number }> = [];
+    for (let index = majorStart; index <= majorEnd; index += 1) {
+      const x = index * step;
+      const left = toLeft(x);
+      if (left < -2 || left > width + 2) continue;
+      majorPath.push(`M${left.toFixed(1)} 30V20`);
+      majorLabels.push({ x, left });
+    }
+    const minorStep = step / 5;
+    const minorStart = Math.ceil(rulerBounds.x / minorStep);
+    const minorEnd = Math.floor((rulerBounds.x + span) / minorStep);
+    for (let index = minorStart; index <= minorEnd; index += 1) {
+      if (index % 5 === 0) continue;
+      const left = toLeft(index * minorStep);
+      if (left < -2 || left > width + 2) continue;
+      minorPath.push(`M${left.toFixed(1)} 30V25`);
+    }
+    const slotCounts = new Map<number, number>();
+    const marks = visible.map((resource) => {
+      const box = liveBox(resource);
+      const left = toLeft(box.x + box.width / 2);
+      // Marks at the same x are stacked in vertical slots instead of hiding
+      // each other, so every item stays visible and reachable.
+      const slotKey = Math.round(left);
+      const slot = slotCounts.get(slotKey) ?? 0;
+      slotCounts.set(slotKey, slot + 1);
+      return {
+        id: resource.id,
+        left,
+        width: Math.max(3, Math.min(22, (box.width / span) * width)),
+        top: 3 + (slot % 3) * 7,
+        color: resource.type === 'card' && resource.color ? resource.color : '#94a3b8',
+        title: resource.title,
+        sub: resource.source ? `Page ${resource.source.page} · ${resource.source.title}` : `${resource.type} on canvas`,
+      };
+    });
+    return {
+      step,
+      majorPath: majorPath.join(''),
+      minorPath: minorPath.join(''),
+      majorLabels,
+      marks,
+      bandLeft: clamp(toLeft(viewRect.x), 0, width),
+      bandWidth: clamp(toLeft(viewRect.x + viewRect.width) - toLeft(viewRect.x), 2, width),
+    };
+  }, [rulerBounds, visible, width, liveVersion]);
+
+  const scrubRuler = (clientX: number) => {
+    const element = rulerRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const fraction = clamp((clientX - rect.left) / rect.width, 0, 1);
+    const worldX = rulerBounds.x + fraction * rulerBounds.width;
+    useCanvas.getState().setView({
+      x: viewport.width / 2 - worldX * view.zoom,
+      y: view.y,
+      zoom: view.zoom,
+    });
+  };
+
+  // One view update per frame keeps scrubbing smooth instead of a jump per move.
+  const scheduleScrub = (clientX: number) => {
+    scrubPointRef.current = clientX;
+    if (scrubFrameRef.current) return;
+    scrubFrameRef.current = requestAnimationFrame(() => {
+      scrubFrameRef.current = 0;
+      scrubRuler(scrubPointRef.current);
+    });
+  };
+  useEffect(() => () => {
+    if (scrubFrameRef.current) cancelAnimationFrame(scrubFrameRef.current);
+  }, []);
+
+  const focusMark = (id: string) => {
+    const canvas = useCanvas.getState();
+    if (canvas.locked) return;
+    const resource = visible.find((item) => item.id === id);
+    if (!resource) return;
+    const box = liveBox(resource);
+    canvas.select(id);
+    canvas.setView({
+      x: viewport.width / 2 - (box.x + box.width / 2) * view.zoom,
+      y: viewport.height / 2 - (box.y + box.height / 2) * view.zoom,
+      zoom: view.zoom,
+    });
+  };
+
   if (visible.length === 0) return null;
 
   if (collapsed) {
@@ -254,17 +389,24 @@ export default function Minimap() {
     );
   }
 
-  const t = clampTransform(mapTransform);
+  const t = clampTransform(mapTransform, width, height);
 
   return (
-    <div className="minimap" data-canvas-ui onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+    <div className={cn('minimap', expanded && 'minimap-expanded')} data-canvas-ui onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>
+      <div className="minimap-tools" data-no-drag>
+        <button
+          type="button"
+          onClick={() => setExpanded((value) => !value)}
+          title={expanded ? 'Shrink minimap' : 'Enlarge minimap'}
+          aria-label={expanded ? 'Shrink minimap' : 'Enlarge minimap'}
+        >
+          <Maximize2 size={13} />
+        </button>
+      </div>
       <div
-        ref={(el) => {
-          surfaceRef.current = el;
-          setSurfaceEl(el);
-        }}
+        ref={attachSurface}
         className="minimap-surface"
-        style={{ width: WIDTH, height: HEIGHT }}
+        style={{ width, height }}
         tabIndex={0}
         role="region"
         aria-label="Minimap. Arrow keys pan the view, plus and minus zoom the map, Home fits it, and Enter focuses a window."
@@ -278,12 +420,12 @@ export default function Minimap() {
           }
           if (key === '+' || key === '=') {
             event.preventDefault();
-            setMapTransform((current) => clampTransform({ ...current, z: current.z * 1.2 }));
+            setMapTransform((current) => clampTransform({ ...current, z: current.z * 1.2 }, width, height));
             return;
           }
           if (key === '-') {
             event.preventDefault();
-            setMapTransform((current) => clampTransform({ ...current, z: current.z / 1.2 }));
+            setMapTransform((current) => clampTransform({ ...current, z: current.z / 1.2 }, width, height));
             return;
           }
           if (!['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) return;
@@ -312,7 +454,7 @@ export default function Minimap() {
           const current = transformRef.current;
           if (current.z > 1) {
             // Magnified: dragging pans the map itself, not the canvas.
-            const next = clampTransform({ z: current.z, tx: current.tx + (event.clientX - drag.x), ty: current.ty + (event.clientY - drag.y) });
+            const next = clampTransform({ z: current.z, tx: current.tx + (event.clientX - drag.x), ty: current.ty + (event.clientY - drag.y) }, width, height);
             transformRef.current = next;
             setMapTransform(next);
           } else {
@@ -335,7 +477,7 @@ export default function Minimap() {
         }}
       >
         <div className="minimap-content" style={{ transform: `translate(${t.tx}px, ${t.ty}px) scale(${t.z})` }}>
-          <svg className="minimap-groups" width={WIDTH} height={HEIGHT} aria-hidden="true">
+          <svg className="minimap-groups" width={width} height={height} aria-hidden="true">
             {groupFrames.map((frame) => {
               const box = projectViewport(frame.rect);
               return (
@@ -354,18 +496,26 @@ export default function Minimap() {
             })}
           </svg>
           {visible.map((resource) => {
-            const floored = resource.width * layout.scale < MIN_SIZE || resource.height * layout.scale < MIN_SIZE;
+            const box = liveBox(resource);
+            const floored = box.width * layout.scale < MIN_SIZE || box.height * layout.scale < MIN_SIZE;
+            const rect = project(box);
+            const showLabel = expanded && rect.width > 48 && rect.height > 20;
             return (
               <div
                 key={resource.id}
                 className={cn(
                   'minimap-window',
                   `minimap-${resource.type}`,
-                  !overlapsView(resource) && 'minimap-out',
+                  !overlapsView(box) && 'minimap-out',
                   floored && 'minimap-tiny',
                   resource.id === selectedId && 'minimap-selected',
                 )}
-                style={project(resource)}
+                style={{
+                  ...rect,
+                  ...(resource.type === 'card' && resource.color
+                    ? { background: `color-mix(in srgb, ${resource.color} 55%, var(--bg-surface))` }
+                    : {}),
+                }}
                 title={resource.title}
                 role="button"
                 tabIndex={0}
@@ -385,10 +535,12 @@ export default function Minimap() {
                   event.stopPropagation();
                   zoomToResource(resource);
                 }}
-              />
+              >
+                {showLabel && <span className="minimap-window-title">{resource.title}</span>}
+              </div>
             );
           })}
-          <svg className="minimap-links" width={WIDTH} height={HEIGHT} aria-hidden="true">
+          <svg className="minimap-links" width={width} height={height} aria-hidden="true">
             {connectorLines.map((line) => {
               const a = projectPoint(line.from);
               const b = projectPoint(line.to);
@@ -407,6 +559,85 @@ export default function Minimap() {
           <div className="minimap-viewport" style={projectViewport(viewRect)} />
         </div>
       </div>
+      {!expanded && (
+        <button
+          type="button"
+          className="minimap-ruler-hint"
+          onClick={() => setExpanded(true)}
+          title="Enlarge the minimap to show the canvas position ruler"
+          aria-label="Show canvas position ruler"
+        >
+          <Ruler size={12} /> Position ruler
+        </button>
+      )}
+      {expanded && (
+        <div className="minimap-ruler" data-no-drag>
+          <div
+            ref={rulerRef}
+            className="minimap-ruler-track"
+            role="group"
+            tabIndex={0}
+            aria-label="Canvas position ruler. Drag to scrub, arrow keys to move."
+            onPointerDown={(event) => {
+              if (event.button !== 0 || useCanvas.getState().locked) return;
+              event.currentTarget.setPointerCapture(event.pointerId);
+              scrubRuler(event.clientX);
+            }}
+            onPointerMove={(event) => {
+              if (event.currentTarget.hasPointerCapture(event.pointerId)) scheduleScrub(event.clientX);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+                event.preventDefault();
+                if (useCanvas.getState().locked) return;
+                const delta = (event.key === 'ArrowRight' ? 1 : -1) * (ruler.step / 2);
+                useCanvas.getState().panBy(-delta, 0);
+              }
+            }}
+          >
+            <svg className="minimap-ruler-graduations" width={width} height={30} aria-hidden="true">
+              <path className="minimap-ruler-minor-path" d={ruler.minorPath} />
+              <path className="minimap-ruler-major-path" d={ruler.majorPath} />
+              {ruler.majorLabels.map((major) => (
+                <text key={`major-${major.x}`} x={major.left + 2} y={20}>{formatRulerLabel(major.x - rulerBounds.x)}</text>
+              ))}
+            </svg>
+            <span className="minimap-ruler-band" style={{ left: ruler.bandLeft, width: ruler.bandWidth }} />
+            {ruler.marks.map((mark) => (
+              <button
+                key={mark.id}
+                type="button"
+                className="minimap-ruler-mark"
+                style={{ left: mark.left - mark.width / 2, top: mark.top, width: mark.width, background: mark.color }}
+                title={mark.title}
+                aria-label={`${mark.title}, canvas position ${Math.round(rulerBounds.x + (mark.left / width) * rulerBounds.width)}`}
+                onClick={() => focusMark(mark.id)}
+                onKeyDown={(event) => {
+                  event.stopPropagation();
+                  if (event.key === 'Enter' || event.key === ' ') {
+                    event.preventDefault();
+                    focusMark(mark.id);
+                  }
+                }}
+                onPointerEnter={() => setRulerHover({ left: mark.left, title: mark.title, sub: mark.sub })}
+                onPointerLeave={() => setRulerHover(null)}
+                onFocus={() => setRulerHover({ left: mark.left, title: mark.title, sub: mark.sub })}
+                onBlur={() => setRulerHover(null)}
+              />
+            ))}
+          </div>
+          <span className="minimap-ruler-scale">{Math.round(ruler.step)} units / division</span>
+          <span className="sr-only" role="status" aria-live="polite">
+            Canvas position {Math.round((viewRect.x + viewRect.width / 2) / ruler.step) * ruler.step}, {ruler.marks.length} item marks.
+          </span>
+          {rulerHover && (
+            <div className="minimap-ruler-tooltip" style={{ left: clamp(rulerHover.left, 4, Math.max(4, width - 174)) }}>
+              <strong>{rulerHover.title}</strong>
+              <small>{rulerHover.sub}</small>
+            </div>
+          )}
+        </div>
+      )}
       <button type="button" className="minimap-close" onClick={() => useCanvas.getState().setMinimapCollapsed(true)} title="Hide minimap (M)" aria-label="Hide minimap">
         <X size={11} />
       </button>

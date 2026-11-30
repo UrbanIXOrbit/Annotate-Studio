@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="Inter, system-ui, -apple-system, sans-serif">
+<defs>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d7dce4"/></pattern>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#2563eb"/></marker>
+</defs>
+<rect width="960" height="540" fill="#f7f8fa"/>
+<rect x="56" y="44" width="904" height="496" fill="#fafbfc"/>
+<rect x="56" y="44" width="904" height="496" fill="url(#dots)"/>
+<rect x="0" y="0" width="56" height="540" fill="#fff"/><line x1="56" y1="0" x2="56" y2="540" stroke="#e8ebef"/>
+<g fill="#dfe4ea"><rect x="14" y="72" width="28" height="28" rx="8"/><rect x="14" y="116" width="28" height="28" rx="8"/><rect x="14" y="160" width="28" height="28" rx="8"/><rect x="14" y="204" width="28" height="28" rx="8"/><rect x="14" y="248" width="28" height="28" rx="8" fill="#bfd3f7"/></g>
+<rect x="56" y="0" width="904" height="44" fill="#fff"/><line x1="56" y1="44" x2="960" y2="44" stroke="#e8ebef"/>
+<rect x="72" y="10" width="118" height="24" rx="6" fill="#eef3fd" stroke="#cfdff8"/><text x="84" y="26" font-size="12" fill="#2c5fb8">Main canvas</text>
+<text x="214" y="27" font-size="12" fill="#8a94a6">PDF    Outline    Mind map    Note</text>
+<g stroke="#c3cad5" stroke-width="1.4" stroke-dasharray="5 5" fill="none"><path d="M320 165 C350 160 360 160 390 165"/><path d="M580 170 C605 175 620 180 640 190"/><path d="M485 225 C460 255 440 280 420 300"/></g>
+<g><rect x="140" y="120" width="180" height="110" rx="10" fill="#fff" stroke="#d9dee6"/><rect x="140" y="120" width="180" height="5" fill="#f5b642"/><text x="154" y="154" font-size="15" font-weight="650" fill="#1f2937">Main idea</text></g>
+<g><rect x="390" y="105" width="190" height="120" rx="10" fill="#fff" stroke="#d9dee6"/><rect x="390" y="105" width="190" height="5" fill="#4c8bf5"/><text x="404" y="139" font-size="15" font-weight="650" fill="#1f2937">Chapter one</text></g>
+<g><rect x="640" y="165" width="170" height="105" rx="10" fill="#fff" stroke="#d9dee6"/><rect x="640" y="165" width="170" height="5" fill="#39b878"/><text x="654" y="199" font-size="15" font-weight="650" fill="#1f2937">Key quote</text></g>
+<g><rect x="350" y="300" width="200" height="115" rx="10" fill="#fff" stroke="#d9dee6"/><rect x="350" y="300" width="200" height="5" fill="#8b6ce0"/><text x="364" y="334" font-size="15" font-weight="650" fill="#1f2937">Question</text></g>
+<!-- enlarged minimap with integrated index lane -->
+<g>
+  <rect x="600" y="248" width="330" height="256" rx="14" fill="#fff" stroke="#2563eb" stroke-width="1.8"/>
+  <text x="616" y="272" font-size="12" font-weight="650" fill="#334155">Minimap · index lane</text>
+  <rect x="832" y="258" width="82" height="22" rx="11" fill="#eaf2ff"/><text x="842" y="273" font-size="10" fill="#2359b0">5 / 27 in view</text>
+  <rect x="616" y="282" width="298" height="152" rx="6" fill="#f4f6f9" stroke="#e2e6ec"/>
+  <g opacity="0.9">
+    <rect x="632" y="298" width="54" height="34" rx="3" fill="#f7d795"/><text x="636" y="318" font-size="8" fill="#5b6472">Main idea</text>
+    <rect x="710" y="294" width="58" height="36" rx="3" fill="#a8c6fb"/><text x="714" y="315" font-size="8" fill="#5b6472">Chapter one</text>
+    <rect x="800" y="312" width="52" height="32" rx="3" fill="#a9e0c7"/><text x="804" y="332" font-size="8" fill="#5b6472">Key quote</text>
+    <rect x="712" y="368" width="62" height="34" rx="3" fill="#c9b6f2"/>
+  </g>
+  <rect x="686" y="306" width="100" height="66" rx="5" fill="#2563eb" fill-opacity="0.10" stroke="#2563eb" stroke-width="2"/>
+  <path d="M700 296 L760 296" stroke="#2563eb" stroke-width="2" marker-end="url(#arrow)"/>
+  <text x="700" y="290" font-size="10" font-weight="600" fill="#2563eb">scrub</text>
+  <!-- index lane -->
+  <rect x="616" y="444" width="298" height="24" rx="7" fill="#eef1f5" stroke="#dce2e9"/>
+  <g>
+    <rect x="626" y="450" width="10" height="12" rx="3" fill="#f5b642" opacity="0.5"/>
+    <rect x="640" y="450" width="14" height="12" rx="3" fill="#4c8bf5" opacity="0.5"/>
+    <rect x="660" y="450" width="10" height="12" rx="3" fill="#39b878" opacity="0.5"/>
+    <rect x="676" y="450" width="8" height="12" rx="3" fill="#8b6ce0" opacity="0.5"/>
+    <rect x="690" y="450" width="7" height="12" rx="3" fill="#94a3b8" opacity="0.5"/>
+    <rect x="702" y="448" width="18" height="16" rx="4" fill="#2563eb"/>
+    <text x="704" y="460" font-size="9" fill="#fff" font-weight="700">5</text>
+    <rect x="726" y="450" width="12" height="12" rx="3" fill="#f5b642"/>
+    <rect x="744" y="450" width="10" height="12" rx="3" fill="#4c8bf5"/>
+    <rect x="760" y="450" width="16" height="12" rx="3" fill="#94a3b8"/><text x="763" y="460" font-size="8" fill="#fff">3</text>
+    <rect x="782" y="450" width="10" height="12" rx="3" fill="#39b878"/>
+    <rect x="798" y="450" width="9" height="12" rx="3" fill="#8b6ce0"/>
+    <rect x="812" y="450" width="20" height="12" rx="3" fill="#94a3b8"/><text x="815" y="460" font-size="8" fill="#fff">8</text>
+    <rect x="838" y="450" width="10" height="12" rx="3" fill="#f5b642" opacity="0.5"/>
+    <rect x="854" y="450" width="12" height="12" rx="3" fill="#4c8bf5" opacity="0.5"/>
+    <rect x="872" y="450" width="10" height="12" rx="3" fill="#39b878" opacity="0.5"/>
+    <rect x="888" y="450" width="8" height="12" rx="3" fill="#8b6ce0" opacity="0.5"/>
+  </g>
+  <!-- tooltip -->
+  <rect x="690" y="412" width="128" height="26" rx="7" fill="#1f2937"/>
+  <text x="702" y="429" font-size="11" fill="#fff">Chapter one · PDF p.12</text>
+  <path d="M746 438 L752 444 L758 438" fill="#1f2937"/>
+</g>
+<!-- step controls -->
+<rect x="650" y="9" width="30" height="26" rx="6" fill="#eef3fd" stroke="#cfdff8"/><text x="660" y="27" font-size="15" fill="#2c5fb8">‹</text>
+<rect x="686" y="9" width="30" height="26" rx="6" fill="#2563eb"/><text x="695" y="27" font-size="15" fill="#fff">›</text>
+<text x="732" y="27" font-size="11" fill="#8a94a6">step through items</text>
+</svg>

@@ -83,7 +83,7 @@ export default function GroupLayer() {
   const openMenu = (event: React.MouseEvent, group: Group) => {
     event.preventDefault();
     event.stopPropagation();
-    openContextMenu(event, groupMenu(group, { rename: () => setEditing(group.id), colors: colorEntries(group) }));
+    openContextMenu(event, groupMenu(group, { rename: () => setEditing(group.id), colors: colorEntries(group), toggleSection: () => useCanvas.getState().toggleGroupSection(group.id) }));
   };
 
   const commitTitle = (group: Group, value: string | null) => {

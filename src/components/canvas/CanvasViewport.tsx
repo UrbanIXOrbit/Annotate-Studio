@@ -121,7 +121,13 @@ export default function CanvasViewport() {
       if (!isBackground(event.target) || frozen) return;
       event.preventDefault();
       const horizontal = event.shiftKey && dx === 0;
-      state.panBy(-(horizontal ? dy : dx), -(horizontal ? 0 : dy));
+      // Keep wheel panning at a constant screen speed regardless of zoom: after
+      // "fit all" the zoom can be 0.1, where raw world deltas barely move.
+      const factor = 1 / Math.max(0.1, current.view.zoom);
+      state.panBy(
+        -(horizontal ? dy : dx) * factor,
+        -(horizontal ? 0 : dy) * factor,
+      );
       markMoving();
     };
     element.addEventListener('wheel', onWheel, { passive: false });
