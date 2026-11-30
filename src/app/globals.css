@@ -1946,7 +1946,9 @@ input[type='checkbox'] {
   position: absolute;
   right: 14px;
   bottom: 14px;
-  z-index: 4;
+  /* Canvas windows carry resource z values that can grow into the thousands;
+     keep the minimap above every window and overlay, including maximized ones. */
+  z-index: 1000100;
   padding: 6px;
   border-radius: var(--radius-md);
   background: color-mix(in srgb, var(--bg-card) 92%, transparent);
@@ -2091,7 +2093,7 @@ input[type='checkbox'] {
   position: absolute;
   right: 14px;
   bottom: 14px;
-  z-index: 4;
+  z-index: 1000100;
   width: 34px;
   height: 34px;
   display: grid;
@@ -13329,4 +13331,101 @@ input[type='checkbox'] {
 .minimap-ruler-hint:focus-visible {
   border-color: var(--primary);
   color: var(--primary);
+}
+
+.minimap-map-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.minimap-axis-y {
+  position: relative;
+  flex-shrink: 0;
+  width: 16px;
+  border: 1px solid var(--border);
+  border-right: none;
+  border-radius: 6px 0 0 6px;
+  background: var(--bg-surface);
+  cursor: ns-resize;
+  touch-action: none;
+}
+
+.minimap-axis-y:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+
+.minimap-axis-y + .minimap-surface {
+  border-radius: 0 6px 6px 0;
+}
+
+.minimap-axis-y-graduations {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.minimap-axis-y-band {
+  position: absolute;
+  left: 0;
+  width: 16px;
+  border: 1px solid var(--primary);
+  border-radius: 2px;
+  background: color-mix(in srgb, var(--primary) 12%, transparent);
+  pointer-events: none;
+}
+
+.minimap-axis-y-mark {
+  position: absolute;
+  height: 3px;
+  min-width: 2px;
+  padding: 0;
+  border: none;
+  border-radius: 2px;
+  opacity: 0.9;
+  cursor: pointer;
+}
+
+.minimap-axis-y-mark:hover,
+.minimap-axis-y-mark:focus-visible {
+  opacity: 1;
+  outline: 1px solid var(--text-primary);
+}
+
+.minimap-viewport {
+  pointer-events: auto;
+  cursor: grab;
+}
+
+.minimap-viewport:active {
+  cursor: grabbing;
+}
+
+.minimap-crosshair {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  pointer-events: none;
+  z-index: 2;
+}
+
+.minimap-crosshair::before,
+.minimap-crosshair::after {
+  content: '';
+  position: absolute;
+  background: color-mix(in srgb, var(--primary) 70%, transparent);
+}
+
+.minimap-crosshair::before {
+  left: -7px;
+  top: 0;
+  width: 15px;
+  height: 1px;
+}
+
+.minimap-crosshair::after {
+  left: 0;
+  top: -7px;
+  width: 1px;
+  height: 15px;
 }

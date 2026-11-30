@@ -1,13 +1,14 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Map as MapIcon, Maximize2, Ruler, X } from 'lucide-react';
+import { Link2, Map as MapIcon, Maximize2, Ruler, Unlink2, X } from 'lucide-react';
 import { ZOOM_MAX, ZOOM_MIN, hiddenResourceIds, useActiveWorkspace, useCanvas, visibleWorldRect, type Resource } from '@/store/canvas';
 import { anchorPoint } from '@/lib/connectors';
 import { collapsedRect, frameRect } from '@/lib/groups';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { clamp, cn } from '@/lib/utils';
 import { formatRulerLabel } from '@/lib/ruler-format';
+import { axisInterval, crossAxisCenter, itemsNearAxis } from '@/lib/ruler-scope';
 
 const WIDTH = 196;
 const HEIGHT = 128;
@@ -66,11 +67,17 @@ export default function Minimap() {
   }, []);
   const [mapTransform, setMapTransform] = useState<MapTransform>(MAP_FIT);
   const [expanded, setExpanded] = useState(false);
+  const [linkedAxes, setLinkedAxes] = useState(false);
+  const [axisScope, setAxisScope] = useState<{ axis: 'x' | 'y'; value: number } | null>(null);
   const liveVersion = useLiveRectVersion();
   const [rulerHover, setRulerHover] = useState<{ left: number; title: string; sub: string } | null>(null);
   const rulerRef = useRef<HTMLDivElement | null>(null);
   const scrubFrameRef = useRef(0);
   const scrubPointRef = useRef(0);
+  const yScrubFrameRef = useRef(0);
+  const yScrubPointRef = useRef(0);
+  const axisYRef = useRef<HTMLDivElement | null>(null);
+  const viewportDragRef = useRef(false);
 
   const width = expanded ? Math.min(BIG_WIDTH, Math.max(280, viewport.width - 60)) : WIDTH;
   const height = expanded ? Math.min(BIG_HEIGHT, Math.max(180, viewport.height - 120)) : HEIGHT;
@@ -88,6 +95,14 @@ export default function Minimap() {
   const view = workspace.view;
   const viewRect = visibleWorldRect(view, viewport);
   const liveBox = (resource: Resource) => getLiveRect(resource.id) ?? resource;
+  const boxes = useMemo(() => visible.map((resource) => ({ ...liveBox(resource), id: resource.id })), [visible, liveVersion]);
+  const scopedByY = linkedAxes && axisScope?.axis === 'y';
+  const scopedByX = linkedAxes && axisScope?.axis === 'x';
+  const toleranceX = Math.max(160, viewRect.width * 0.25);
+  const toleranceY = Math.max(160, viewRect.height * 0.25);
+  const xScopeBoxes = scopedByY ? itemsNearAxis(boxes, 'y', axisScope.value, toleranceY) : boxes;
+  const yScopeBoxes = scopedByX ? itemsNearAxis(boxes, 'x', axisScope.value, toleranceX) : boxes;
+  const resourceById = useMemo(() => new Map(visible.map((resource) => [resource.id, resource])), [visible]);
 
   /** Whether a window currently appears on screen — used to dim the rest on the map. */
   const overlapsView = (r: { x: number; y: number; width: number; height: number }) =>
@@ -269,11 +284,14 @@ export default function Minimap() {
   // The ruler axis covers both the items and the current view, so the visible
   // slice stays meaningful even when the canvas is panned far from the content.
   const rulerBounds = useMemo(() => {
-    const boxes = visible.map(liveBox);
+    if (scopedByY) {
+      const interval = axisInterval(xScopeBoxes, 'x', 60);
+      if (interval) return { x: interval.start, width: interval.size };
+    }
     const minX = Math.min(...boxes.map((box) => box.x), viewRect.x) - 60;
     const maxX = Math.max(...boxes.map((box) => box.x + box.width), viewRect.x + viewRect.width) + 60;
     return { x: minX, width: Math.max(120, maxX - minX) };
-  }, [visible, liveVersion, viewRect.x, viewRect.width]);
+  }, [boxes, scopedByY, xScopeBoxes, viewRect.x, viewRect.width]);
 
   const ruler = useMemo(() => {
     const span = Math.max(1, rulerBounds.width);
@@ -310,15 +328,16 @@ export default function Minimap() {
       minorPath.push(`M${left.toFixed(1)} 30V25`);
     }
     const slotCounts = new Map<number, number>();
-    const marks = visible.map((resource) => {
-      const box = liveBox(resource);
+    const marks = xScopeBoxes.flatMap((box) => {
+      const resource = resourceById.get(box.id ?? '');
+      if (!resource) return [];
       const left = toLeft(box.x + box.width / 2);
       // Marks at the same x are stacked in vertical slots instead of hiding
       // each other, so every item stays visible and reachable.
       const slotKey = Math.round(left);
       const slot = slotCounts.get(slotKey) ?? 0;
       slotCounts.set(slotKey, slot + 1);
-      return {
+      return [{
         id: resource.id,
         left,
         width: Math.max(3, Math.min(22, (box.width / span) * width)),
@@ -326,7 +345,7 @@ export default function Minimap() {
         color: resource.type === 'card' && resource.color ? resource.color : '#94a3b8',
         title: resource.title,
         sub: resource.source ? `Page ${resource.source.page} · ${resource.source.title}` : `${resource.type} on canvas`,
-      };
+      }];
     });
     return {
       step,
@@ -339,17 +358,95 @@ export default function Minimap() {
     };
   }, [rulerBounds, visible, width, liveVersion]);
 
+  // Vertical counterpart of the x ruler: same world-space graduations, y axis.
+  const rulerBoundsY = useMemo(() => {
+    if (scopedByX) {
+      const interval = axisInterval(yScopeBoxes, 'y', 60);
+      if (interval) return { y: interval.start, height: interval.size };
+    }
+    const minY = Math.min(...boxes.map((box) => box.y), viewRect.y) - 60;
+    const maxY = Math.max(...boxes.map((box) => box.y + box.height), viewRect.y + viewRect.height) + 60;
+    return { y: minY, height: Math.max(120, maxY - minY) };
+  }, [boxes, scopedByX, yScopeBoxes, viewRect.y, viewRect.height]);
+
+  const yRuler = useMemo(() => {
+    const span = Math.max(1, rulerBoundsY.height);
+    const rough = span / 8;
+    const magnitude = 10 ** Math.floor(Math.log10(rough));
+    let step = [1, 2, 5, 10].map((value) => value * magnitude).find((value) => value >= rough) ?? magnitude * 10;
+    let start = Math.ceil(rulerBoundsY.y / step);
+    let end = Math.floor((rulerBoundsY.y + span) / step);
+    while (end - start + 1 > 16 && Number.isFinite(step)) {
+      step *= 2;
+      start = Math.ceil(rulerBoundsY.y / step);
+      end = Math.floor((rulerBoundsY.y + span) / step);
+    }
+    const toTop = (worldY: number) => ((worldY - rulerBoundsY.y) / span) * height;
+    const majorPath: string[] = [];
+    const minorPath: string[] = [];
+    for (let index = start; index <= end; index += 1) {
+      const top = toTop(index * step);
+      if (top < -2 || top > height + 2) continue;
+      majorPath.push(`M0 ${top.toFixed(1)}H6`);
+    }
+    const minorStep = step / 5;
+    const minorStart = Math.ceil(rulerBoundsY.y / minorStep);
+    const minorEnd = Math.floor((rulerBoundsY.y + span) / minorStep);
+    for (let index = minorStart; index <= minorEnd; index += 1) {
+      if (index % 5 === 0) continue;
+      const top = toTop(index * minorStep);
+      if (top < -2 || top > height + 2) continue;
+      minorPath.push(`M0 ${top.toFixed(1)}H4`);
+    }
+    const slotCounts = new Map<number, number>();
+    const marks = yScopeBoxes.flatMap((box) => {
+      const resource = resourceById.get(box.id ?? '');
+      if (!resource) return [];
+      const top = toTop(box.y + box.height / 2);
+      const slotKey = Math.round(top);
+      const slot = slotCounts.get(slotKey) ?? 0;
+      slotCounts.set(slotKey, slot + 1);
+      return [{
+        id: resource.id,
+        top,
+        left: 6 + (slot % 3) * 3,
+        width: Math.max(3, Math.min(14, (box.height / span) * height)),
+        color: resource.type === 'card' && resource.color ? resource.color : '#94a3b8',
+        title: resource.title,
+      }];
+    });
+    return {
+      step,
+      majorPath: majorPath.join(''),
+      minorPath: minorPath.join(''),
+      marks,
+      bandTop: clamp(toTop(viewRect.y), 0, height),
+      bandHeight: clamp(toTop(viewRect.y + viewRect.height) - toTop(viewRect.y), 2, height),
+    };
+  }, [rulerBoundsY, visible, height, liveVersion, viewRect.y, viewRect.height]);
+
+  const applyFocus = (focusX: number, focusY: number) => {
+    useCanvas.getState().setView({
+      x: viewport.width / 2 - focusX * view.zoom,
+      y: viewport.height / 2 - focusY * view.zoom,
+      zoom: view.zoom,
+    });
+  };
+
   const scrubRuler = (clientX: number) => {
     const element = rulerRef.current;
     if (!element) return;
     const rect = element.getBoundingClientRect();
     const fraction = clamp((clientX - rect.left) / rect.width, 0, 1);
     const worldX = rulerBounds.x + fraction * rulerBounds.width;
-    useCanvas.getState().setView({
-      x: viewport.width / 2 - worldX * view.zoom,
-      y: view.y,
-      zoom: view.zoom,
-    });
+    if (linkedAxes) {
+      setAxisScope({ axis: 'x', value: worldX });
+      const near = itemsNearAxis(boxes, 'x', worldX, toleranceX);
+      const centerY = crossAxisCenter(near, 'y') ?? (viewport.height / 2 - view.y) / view.zoom;
+      applyFocus(worldX, centerY);
+      return;
+    }
+    setViewX(worldX);
   };
 
   // One view update per frame keeps scrubbing smooth instead of a jump per move.
@@ -363,7 +460,49 @@ export default function Minimap() {
   };
   useEffect(() => () => {
     if (scrubFrameRef.current) cancelAnimationFrame(scrubFrameRef.current);
+    if (yScrubFrameRef.current) cancelAnimationFrame(yScrubFrameRef.current);
   }, []);
+
+  const setViewX = (worldX: number) => {
+    useCanvas.getState().setView({
+      x: viewport.width / 2 - worldX * view.zoom,
+      y: view.y,
+      zoom: view.zoom,
+    });
+  };
+
+  const setViewY = (worldY: number) => {
+    useCanvas.getState().setView({
+      x: view.x,
+      y: viewport.height / 2 - worldY * view.zoom,
+      zoom: view.zoom,
+    });
+  };
+
+  const scrubY = (clientY: number) => {
+    const element = axisYRef.current;
+    if (!element) return;
+    const rect = element.getBoundingClientRect();
+    const fraction = clamp((clientY - rect.top) / rect.height, 0, 1);
+    const worldY = rulerBoundsY.y + fraction * rulerBoundsY.height;
+    if (linkedAxes) {
+      setAxisScope({ axis: 'y', value: worldY });
+      const near = itemsNearAxis(boxes, 'y', worldY, toleranceY);
+      const centerX = crossAxisCenter(near, 'x') ?? (viewport.width / 2 - view.x) / view.zoom;
+      applyFocus(centerX, worldY);
+      return;
+    }
+    setViewY(worldY);
+  };
+
+  const scheduleYScrub = (clientY: number) => {
+    yScrubPointRef.current = clientY;
+    if (yScrubFrameRef.current) return;
+    yScrubFrameRef.current = requestAnimationFrame(() => {
+      yScrubFrameRef.current = 0;
+      scrubY(yScrubPointRef.current);
+    });
+  };
 
   const focusMark = (id: string) => {
     const canvas = useCanvas.getState();
@@ -396,6 +535,15 @@ export default function Minimap() {
       <div className="minimap-tools" data-no-drag>
         <button
           type="button"
+          onClick={() => { setLinkedAxes((value) => !value); setAxisScope(null); }}
+          title={linkedAxes ? 'Axes linked — both rulers move together' : 'Axes independent — each ruler moves one axis'}
+          aria-label={linkedAxes ? 'Axes linked' : 'Axes independent'}
+          aria-pressed={linkedAxes}
+        >
+          {linkedAxes ? <Link2 size={13} /> : <Unlink2 size={13} />}
+        </button>
+        <button
+          type="button"
           onClick={() => setExpanded((value) => !value)}
           title={expanded ? 'Shrink minimap' : 'Enlarge minimap'}
           aria-label={expanded ? 'Shrink minimap' : 'Enlarge minimap'}
@@ -403,6 +551,59 @@ export default function Minimap() {
           <Maximize2 size={13} />
         </button>
       </div>
+      <div className="minimap-map-row">
+      {expanded && (
+        <div
+          ref={axisYRef}
+          className="minimap-axis-y"
+          style={{ height }}
+          role="group"
+          tabIndex={0}
+          aria-label="Vertical canvas ruler. Drag to scrub, arrow keys to move."
+          title={scopedByX ? `Scoped to x ${Math.round(axisScope?.value ?? 0)}` : 'All items'}
+          onPointerDown={(event) => {
+            if (event.button !== 0 || useCanvas.getState().locked) return;
+            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
+            scrubY(event.clientY);
+          }}
+          onPointerMove={(event) => {
+            if (event.currentTarget.hasPointerCapture(event.pointerId)) scheduleYScrub(event.clientY);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+              event.preventDefault();
+              if (useCanvas.getState().locked) return;
+              const delta = (event.key === 'ArrowDown' ? 1 : -1) * (yRuler.step / 2) / view.zoom;
+              if (linkedAxes) {
+                const centerY = (viewport.height / 2 - view.y) / view.zoom + delta;
+                setAxisScope({ axis: 'y', value: centerY });
+                const near = itemsNearAxis(boxes, 'y', centerY, toleranceY);
+                applyFocus(crossAxisCenter(near, 'x') ?? (viewport.width / 2 - view.x) / view.zoom, centerY);
+              } else {
+                useCanvas.getState().panBy(0, -delta);
+              }
+            }
+          }}
+        >
+          <svg className="minimap-axis-y-graduations" width={16} height={height} aria-hidden="true">
+            <path className="minimap-ruler-minor-path" d={yRuler.minorPath} />
+            <path className="minimap-ruler-major-path" d={yRuler.majorPath} />
+          </svg>
+          <span className="minimap-axis-y-band" style={{ top: yRuler.bandTop, height: yRuler.bandHeight }} />
+          {yRuler.marks.map((mark) => (
+            <button
+              key={mark.id}
+              type="button"
+              className="minimap-axis-y-mark"
+              style={{ top: mark.top - mark.width / 2, left: mark.left, width: mark.width, background: mark.color }}
+              title={mark.title}
+              aria-label={`${mark.title}, vertical position ${Math.round(rulerBoundsY.y + (mark.top / height) * rulerBoundsY.height)}`}
+              onPointerDown={(event) => event.stopPropagation()}
+              onClick={() => focusMark(mark.id)}
+            />
+          ))}
+        </div>
+      )}
       <div
         ref={attachSurface}
         className="minimap-surface"
@@ -556,8 +757,35 @@ export default function Minimap() {
               );
             })}
           </svg>
-          <div className="minimap-viewport" style={projectViewport(viewRect)} />
+          {linkedAxes && expanded && (() => {
+            const center = projectPoint({
+              x: (viewport.width / 2 - view.x) / view.zoom,
+              y: (viewport.height / 2 - view.y) / view.zoom,
+            });
+            return <div className="minimap-crosshair" style={{ left: center.x, top: center.y }} aria-hidden="true" />;
+          })()}
+          <div
+            className="minimap-viewport"
+            style={projectViewport(viewRect)}
+            onPointerDown={(event) => {
+              if (event.button !== 0 || useCanvas.getState().locked) return;
+              event.stopPropagation();
+              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
+              viewportDragRef.current = true;
+              navigate(event.clientX, event.clientY);
+            }}
+            onPointerMove={(event) => {
+              if (!viewportDragRef.current) return;
+              event.stopPropagation();
+              navigate(event.clientX, event.clientY);
+            }}
+            onPointerUp={(event) => {
+              viewportDragRef.current = false;
+              event.stopPropagation();
+            }}
+          />
         </div>
+      </div>
       </div>
       {!expanded && (
         <button
@@ -580,7 +808,7 @@ export default function Minimap() {
             aria-label="Canvas position ruler. Drag to scrub, arrow keys to move."
             onPointerDown={(event) => {
               if (event.button !== 0 || useCanvas.getState().locked) return;
-              event.currentTarget.setPointerCapture(event.pointerId);
+              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
               scrubRuler(event.clientX);
             }}
             onPointerMove={(event) => {
@@ -590,8 +818,15 @@ export default function Minimap() {
               if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
                 event.preventDefault();
                 if (useCanvas.getState().locked) return;
-                const delta = (event.key === 'ArrowRight' ? 1 : -1) * (ruler.step / 2);
-                useCanvas.getState().panBy(-delta, 0);
+                const delta = (event.key === 'ArrowRight' ? 1 : -1) * (ruler.step / 2) / view.zoom;
+                if (linkedAxes) {
+                  const centerX = (viewport.width / 2 - view.x) / view.zoom + delta;
+                  setAxisScope({ axis: 'x', value: centerX });
+                  const near = itemsNearAxis(boxes, 'x', centerX, toleranceX);
+                  applyFocus(centerX, crossAxisCenter(near, 'y') ?? (viewport.height / 2 - view.y) / view.zoom);
+                } else {
+                  useCanvas.getState().panBy(-delta, 0);
+                }
               }
             }}
           >
@@ -626,7 +861,10 @@ export default function Minimap() {
               />
             ))}
           </div>
-          <span className="minimap-ruler-scale">{Math.round(ruler.step)} units / division</span>
+          <span className="minimap-ruler-scale">
+            {Math.round(ruler.step)} units / division
+            {scopedByY && <em> · scoped to y {Math.round(axisScope?.value ?? 0)}</em>}
+          </span>
           <span className="sr-only" role="status" aria-live="polite">
             Canvas position {Math.round((viewRect.x + viewRect.width / 2) / ruler.step) * ruler.step}, {ruler.marks.length} item marks.
           </span>
