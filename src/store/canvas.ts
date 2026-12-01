@@ -15,13 +15,15 @@ import { autoSides as mapAutoSides, descendants as mapDescendants } from '@/lib/
 import type { OutlineChange } from '@/lib/mindmap-outline';
 import { legacyProperties, normalizePropertyValue, sanitizeCardProperties, SELECT_COLORS, type CardProperty, type PropertyType } from '@/lib/card-properties';
 import { canvasPointer, pointerOverCanvas } from '@/lib/canvas-pointer';
+import { emptyCanvasFilter, isFilterActive, matchingIds, matchesFilter, type CanvasFilter } from '@/lib/canvas-filter';
+import { useFocus } from '@/store/focus';
 import { useLibrary } from '@/store/library';
 import { useSettings } from '@/store/settings';
 import { useApp } from '@/store/app';
 import { toast } from '@/store/toast';
 import { normalizeWorkspaceColor, normalizeWorkspaceDescription, normalizeWorkspaceIcon } from '@/lib/workspace-meta';
 import { setCurrentWorkspace } from './workspace-context';
-import { migrateConnectors, sameConnection, type Connector, type Point, type Side } from '@/lib/connectors';
+import { migrateConnectors, sameConnection, type Connector, type ConnectorKind, type Point, type Side } from '@/lib/connectors';
 
 export type ResourceType = 'pdf' | 'note' | 'image' | 'card' | 'book' | 'audiobook' | 'video' | 'article' | 'recorder' | 'board';
 
@@ -142,6 +144,8 @@ export const MIN_WINDOW_WIDTH = 280;
 export const MIN_WINDOW_HEIGHT = 180;
 const HISTORY_LIMIT = 100;
 const DEFAULT_VIEW: CanvasView = { x: 0, y: 0, zoom: 1 };
+/** Board/workspace navigation always opens with a clean view of the new board. */
+const CLEARED_FILTER = { filter: emptyCanvasFilter(), filterOpen: false, connectorKindFilter: null };
 
 /** Bump whenever the persisted shape changes; `migrateCanvasState` reads it off the saved file. */
 export const CANVAS_STATE_VERSION = 3;
@@ -223,6 +227,7 @@ export interface ConnectorInput {
   to: string;
   fromSide: Side;
   toSide: Side;
+  kind?: ConnectorKind;
 }
 
 // ───────── Store slices ─────────
@@ -230,15 +235,25 @@ export interface ConnectorInput {
 // but the store is authored as independent slices: each slice owns its state and its
 // actions, and they are merged into one store below.
 
-/** Transient canvas chrome: lock, minimap and viewport size. */
+/** Transient canvas chrome: lock, minimap, viewport size and the soft filter. */
 export interface UiSlice {
   locked: boolean;
   /** Minimap hidden by the user (toggle button or M). Transient, like `locked`. */
   minimapCollapsed: boolean;
   viewport: { width: number; height: number };
+  /** Soft filter over board items. Never saved or recorded in undo history. */
+  filter: CanvasFilter;
+  /** Whether the filter bar is open, even before anything has been typed. */
+  filterOpen: boolean;
+  /** Legend selection: fade connectors of every other relationship type. */
+  connectorKindFilter: ConnectorKind | null;
   setLocked: (locked: boolean) => void;
   setMinimapCollapsed: (collapsed: boolean) => void;
   setViewport: (size: { width: number; height: number }) => void;
+  setFilter: (patch: Partial<CanvasFilter>) => void;
+  clearFilter: () => void;
+  setFilterOpen: (open: boolean) => void;
+  setConnectorKindFilter: (kind: ConnectorKind | null) => void;
 }
 
 /** What the user has chosen: the last-touched window and the whole multi-selection. */
@@ -850,6 +865,32 @@ export function visibleWorldRect(view: CanvasView, viewport: { width: number; he
   };
 }
 
+/** Windows that stay visible regardless of the soft filter (maximized or in focus). */
+function forcedFilterMatches(workspace: Workspace): Set<string> {
+  const ids = new Set<string>();
+  const maximized = workspace.resources.find((resource) => resource.maximized);
+  if (maximized) ids.add(maximized.id);
+  const focused = useFocus.getState().focusedId;
+  if (focused && workspace.resources.some((resource) => resource.id === focused)) ids.add(focused);
+  return ids;
+}
+
+type FilterState = Pick<CanvasStore, 'workspaces' | 'activeWorkspaceId' | 'filter'>;
+
+/** Ids that survive the current soft filter. Shared by selection, minimap and search jumps. */
+export function filterMatchSet(state: FilterState): Set<string> {
+  const workspace = activeWorkspace(state);
+  return matchingIds(workspace.resources, state.filter, forcedFilterMatches(workspace));
+}
+
+/** Ids dimmed or hidden by the soft filter. Empty when no filter is active. */
+export function softHiddenIds(state: FilterState): Set<string> {
+  if (!isFilterActive(state.filter)) return new Set();
+  const workspace = activeWorkspace(state);
+  const forced = forcedFilterMatches(workspace);
+  return new Set(workspace.resources.filter((resource) => !forced.has(resource.id) && !matchesFilter(resource, state.filter)).map((resource) => resource.id));
+}
+
 /**
  * The canvas surface needs IDs, not the full resource objects. Keeping this
  * selector here gives the renderer one consistent definition of its viewport
@@ -913,6 +954,9 @@ function createUiSlice({ set }: SliceContext): UiSlice {
     locked: false,
     minimapCollapsed: false,
     viewport: { width: 1200, height: 800 },
+    filter: emptyCanvasFilter(),
+    filterOpen: false,
+    connectorKindFilter: null,
     setLocked: (locked) => set({ locked }),
     setMinimapCollapsed: (minimapCollapsed) => set({ minimapCollapsed }),
     setViewport: (size) =>
@@ -921,6 +965,20 @@ function createUiSlice({ set }: SliceContext): UiSlice {
         if (current.width === size.width && current.height === size.height) return {};
         return { viewport: size };
       }),
+    setFilter: (patch) =>
+      set((state) => {
+        const filter = { ...state.filter, ...patch };
+        // Never leave a hidden item selected: align, group and delete must not
+        // act on something the user cannot see.
+        const matches = filterMatchSet({ ...state, filter });
+        const selectedIds = state.selectedIds.filter((id) => matches.has(id));
+        const selectedId = selectedIds.includes(state.selectedId ?? '') ? state.selectedId : (selectedIds[selectedIds.length - 1] ?? null);
+        return { filter, selectedIds, selectedId };
+      }),
+    // Clearing values keeps the bar open so the next filter is one step away.
+    clearFilter: () => set({ filter: emptyCanvasFilter() }),
+    setFilterOpen: (filterOpen) => set({ filterOpen }),
+    setConnectorKindFilter: (connectorKindFilter) => set({ connectorKindFilter }),
   };
 }
 
@@ -952,8 +1010,10 @@ function createSelectionSlice({ set, get, active }: SliceContext): SelectionSlic
     },
     selectAllCards: () => {
       const workspace = active();
+      const state = get();
       const hidden = hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
-      const ids = workspace.resources.filter((r) => r.type === 'card' && !r.minimized && !hidden.has(r.id)).map((r) => r.id);
+      const dimmed = softHiddenIds(state);
+      const ids = workspace.resources.filter((r) => r.type === 'card' && !r.minimized && !hidden.has(r.id) && !dimmed.has(r.id)).map((r) => r.id);
       const existing = new Set(workspace.resources.map((r) => r.id));
       const next = [...new Set(ids.filter((id) => existing.has(id)))];
       set({ selectedIds: next, selectedId: next.length > 0 ? next[next.length - 1] : null, selectedConnectorId: null });
@@ -1117,7 +1177,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         workspaces: state.workspaces.map((workspace) =>
           workspace.id === workspaceId ? { ...empty } : workspace,
         ),
-        past: [], future: [], selectedId: null, selectedConnectorId: null,
+        past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
       get().recordActivity('Created a canvas', []);
       return id;
@@ -1163,7 +1223,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
           ...state.boardHistory.slice(-29),
           { workspaceId: state.activeWorkspaceId, boardId: state.activeBoardId },
         ],
-        past: [], future: [], selectedId: null, selectedConnectorId: null,
+        past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
     },
     goBackBoard: () => {
@@ -1231,7 +1291,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       set({
         workspaces,
         boards: nextBoards,
-        past: [], future: [], selectedId: null, selectedConnectorId: null,
+        past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
       get().recordActivity('Moved an item to another canvas', [resourceId]);
     },
@@ -1301,7 +1361,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         ),
         activeWorkspaceId: id,
         activeBoardId: board?.id ?? 'main',
-        selectedId: null, selectedConnectorId: null, past: [], future: [],
+        selectedId: null, selectedConnectorId: null, past: [], future: [], ...CLEARED_FILTER,
       });
       setCurrentWorkspace(id);
     },
@@ -2423,7 +2483,7 @@ export const useCanvas = create<CanvasStore>((set, get) => {
         workspaces: state.workspaces.map((workspace) => workspace.id === snapshot.workspaceId
           ? { ...workspace, resources, connectors, groups }
           : workspace),
-        past: [], future: [], selectedId: null, selectedConnectorId: null,
+        past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
       get().recordActivity(`Restored “${snapshot.name}”`, []);
     },
@@ -2465,7 +2525,7 @@ export const useCanvas = create<CanvasStore>((set, get) => {
         workspaces: state.workspaces.map((workspace) => workspace.id === workspaceId && target
           ? { ...workspace, resources: target.resources, connectors: target.connectors, groups: target.groups }
           : workspace),
-        past: [], future: [], selectedId: null, selectedConnectorId: null,
+        past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
     },
   };

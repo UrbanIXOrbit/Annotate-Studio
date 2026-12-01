@@ -1,25 +1,31 @@
 'use client';
 
-import React, { useState } from 'react';
-import { ArrowLeftRight, ArrowRight, Trash2, Type, X } from 'lucide-react';
+import React, { useMemo, useState } from 'react';
+import { ArrowLeftRight, ArrowRight, GitBranch, Trash2, Type, X } from 'lucide-react';
 import { activeWorkspace, hiddenResourceIds, useActiveWorkspace, useCanvas, type Resource } from '@/store/canvas';
 import { useConnectUi } from '@/store/connect';
+import { useFocus } from '@/store/focus';
+import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import {
   anchorPoint,
+  CONNECTOR_KINDS,
   connectorGeometry,
+  connectorKindMeta,
   hitTestBox,
   nearestSide,
   oppositeSide,
   pickTargetSide,
   type Box,
   type Connector,
+  type ConnectorKind,
   type Point,
   type Side,
 } from '@/lib/connectors';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { promptDialog } from '@/store/dialogs';
 import { edgePanVelocity } from '@/lib/edge-pan';
+import { cn } from '@/lib/utils';
 
 const SIDES: Side[] = ['n', 'e', 's', 'w'];
 const MIN_DRAG_TO_CREATE = 36;
@@ -48,6 +54,17 @@ function connectorMenu(connector: Connector): MenuEntry[] {
     items.push({ label: 'Remove label', icon: <X size={13} />, onSelect: () => canvas.updateConnector(connector.id, { label: undefined }) });
   }
   items.push(
+    'separator',
+    { label: connector.kind ? `Relationship: ${connectorKindMeta(connector.kind).label}` : 'Relationship: Link', icon: <GitBranch size={13} />, disabled: true, onSelect: () => {} },
+    ...CONNECTOR_KINDS.map((kind) => ({
+      label: `${connector.kind === kind.id ? '✓ ' : ''}${kind.label}`,
+      icon: <span className={`connector-kind-dot connector-kind-${kind.id}`} />,
+      onSelect: () => canvas.updateConnector(connector.id, { kind: connector.kind === kind.id ? undefined : kind.id }),
+    })),
+    ...(connector.kind
+      ? [{ label: 'Clear relationship', icon: <X size={13} />, onSelect: () => canvas.updateConnector(connector.id, { kind: undefined }) }]
+      : []),
+    'separator',
     {
       label: connector.arrow ? 'Hide arrowhead' : 'Show arrowhead',
       icon: <ArrowRight size={13} />,
@@ -88,6 +105,13 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
   if (visible.some((r) => r.maximized)) return null;
 
   const boxes = new Map<string, Box>(visible.map((r) => [r.id, boxOf(r)]));
+  const filter = useCanvas((state) => state.filter);
+  const kindFilter = useCanvas((state) => state.connectorKindFilter);
+  const focusedId = useFocus((state) => state.focusedId);
+  const dimmedIds = useMemo(() => {
+    if (!isFilterActive(filter)) return new Set<string>();
+    return new Set(visible.filter((resource) => !resource.maximized && resource.id !== focusedId && !matchesFilter(resource, filter)).map((resource) => resource.id));
+  }, [visible, filter, focusedId]);
   const arrowSize = Math.min(34, Math.max(9, 11 / zoom));
   const handleSize = Math.min(40, Math.max(12, 14 / zoom));
   const uiScale = Math.min(3, 1 / zoom);
@@ -222,15 +246,17 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
         <svg className="connector-svg" width="1" height="1">
           {rendered.map(({ connector, geometry }) => {
             const active = connector.id === selectedConnectorId;
+            const faded = dimmedIds.has(connector.from) || dimmedIds.has(connector.to)
+              || (kindFilter !== null && connector.kind !== kindFilter);
             return (
-              <g key={connector.id} className={active ? 'connector connector-active' : 'connector'}>
+              <g key={connector.id} className={cn('connector', connector.kind && `connector-kind-${connector.kind}`, active && 'connector-active', faded && 'connector-filter-dim')}>
                 <path
                   className="connector-hit"
                   d={geometry.d}
                   data-canvas-ui
                   tabIndex={0}
                   role="button"
-                  aria-label={`Connector from ${nameOf(connector.from)} to ${nameOf(connector.to)}. Press Enter to select, Delete to remove.`}
+                  aria-label={`${connectorKindMeta(connector.kind).label}: ${nameOf(connector.from)} to ${nameOf(connector.to)}. Press Enter to select, Delete to remove.`}
                   onKeyDown={(event) => {
                     if (event.key === 'Enter' || event.key === ' ') {
                       event.preventDefault();
@@ -272,7 +298,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
               key={connector.id}
               type="button"
               data-canvas-ui
-              className={connector.id === selectedConnectorId ? 'connector-label connector-label-active' : 'connector-label'}
+              className={cn('connector-label', connector.kind && `connector-kind-${connector.kind}`, connector.id === selectedConnectorId && 'connector-label-active', (dimmedIds.has(connector.from) || dimmedIds.has(connector.to) || (kindFilter !== null && connector.kind !== kindFilter)) && 'connector-filter-dim')}
               style={{ left: geometry.mid.x, top: geometry.mid.y, transform: `translate(-50%, -50%) scale(${uiScale})` }}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={() => useCanvas.getState().selectConnector(connector.id)}

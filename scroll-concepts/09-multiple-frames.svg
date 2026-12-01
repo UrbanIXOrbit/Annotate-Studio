@@ -1,0 +1,140 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="540" viewBox="0 0 960 540" font-family="Inter, system-ui, -apple-system, sans-serif">
+<defs>
+  <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.2" fill="#d7dce4"/></pattern>
+  <marker id="arrow" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#2563eb"/></marker>
+  <marker id="arrowDim" markerWidth="9" markerHeight="9" refX="8" refY="4.5" orient="auto"><path d="M0,0 L9,4.5 L0,9 Z" fill="#94a3b8"/></marker>
+  <mask id="spotlight" maskUnits="userSpaceOnUse" x="56" y="44" width="904" height="496">
+    <rect x="56" y="44" width="904" height="496" fill="#fff"/>
+    <rect x="320" y="80" width="350" height="350" rx="16" fill="#000"/>
+  </mask>
+</defs>
+<rect width="960" height="540" fill="#f7f8fa"/>
+<rect x="56" y="44" width="904" height="496" fill="#fafbfc"/>
+<rect x="56" y="44" width="904" height="496" fill="url(#dots)"/>
+<rect x="0" y="0" width="56" height="540" fill="#fff"/><line x1="56" y1="0" x2="56" y2="540" stroke="#e8ebef"/>
+<rect x="56" y="0" width="904" height="44" fill="#fff"/><line x1="56" y1="44" x2="960" y2="44" stroke="#e8ebef"/>
+<g fill="#dfe4ea"><rect x="14" y="72" width="28" height="28" rx="8"/><rect x="14" y="116" width="28" height="28" rx="8" fill="#bfd3f7"/><rect x="14" y="160" width="28" height="28" rx="8"/><rect x="14" y="204" width="28" height="28" rx="8"/></g>
+<rect x="72" y="10" width="118" height="24" rx="6" fill="#eef3fd" stroke="#cfdff8"/><text x="84" y="26" font-size="12" fill="#2c5fb8">Main canvas</text>
+<text x="204" y="27" font-size="12" fill="#8a94a6">Sources › Key ideas › Open questions</text>
+
+<!-- FRAME 1: expanded -->
+<g>
+  <rect x="90" y="95" width="210" height="306" rx="14" fill="#fffdf7" stroke="#e0a72c" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <rect x="90" y="95" width="210" height="30" rx="14" fill="#fff1cc"/>
+  <rect x="90" y="121" width="210" height="4" fill="#e0a72c"/>
+  <circle cx="106" cy="110" r="4" fill="#e0a72c"/>
+  <text x="118" y="115" font-size="12" font-weight="650" fill="#8a6200">Sources</text>
+  <text x="252" y="115" font-size="10" fill="#a8842b">3 cards</text>
+  <rect x="104" y="140" width="182" height="70" rx="9" fill="#fff" stroke="#d9dee6"/>
+  <rect x="104" y="140" width="182" height="4" fill="#f5b642"/>
+  <text x="116" y="166" font-size="12" font-weight="600" fill="#1f2937">PDF · Ch. 1 notes</text>
+  <text x="116" y="184" font-size="10" fill="#8a94a6">Article p. 4 · highlight</text>
+  <rect x="104" y="226" width="182" height="70" rx="9" fill="#fff" stroke="#d9dee6"/>
+  <rect x="104" y="226" width="182" height="4" fill="#f5b642"/>
+  <text x="116" y="252" font-size="12" font-weight="600" fill="#1f2937">Interview transcript</text>
+  <text x="116" y="270" font-size="10" fill="#8a94a6">audio · 12:40</text>
+  <rect x="104" y="312" width="182" height="70" rx="9" fill="#fff" stroke="#d9dee6"/>
+  <rect x="104" y="312" width="182" height="4" fill="#f5b642"/>
+  <text x="116" y="338" font-size="12" font-weight="600" fill="#1f2937">Reading list</text>
+  <text x="116" y="356" font-size="10" fill="#8a94a6">6 links</text>
+  <g stroke="#c3cad5" stroke-width="1.2" fill="none"><path d="M195 210 L195 226"/><path d="M195 296 L195 312"/></g>
+</g>
+
+<!-- FRAME 2: dived into -->
+<g>
+  <rect x="330" y="95" width="330" height="330" rx="14" fill="#f6faff" stroke="#2563eb" stroke-width="2.2"/>
+  <rect x="330" y="95" width="330" height="32" rx="14" fill="#e8f1ff"/>
+  <rect x="330" y="123" width="330" height="4" fill="#2563eb"/>
+  <circle cx="346" cy="111" r="4" fill="#2563eb"/>
+  <text x="358" y="116" font-size="12" font-weight="700" fill="#2359b0">Key ideas</text>
+  <rect x="540" y="101" width="104" height="19" rx="9" fill="#2563eb"/>
+  <text x="549" y="114" font-size="9" font-weight="700" fill="#fff">dived in</text>
+  <rect x="348" y="146" width="142" height="92" rx="10" fill="#fff" stroke="#d9dee6"/>
+  <rect x="348" y="146" width="142" height="5" fill="#4c8bf5"/>
+  <text x="360" y="172" font-size="12" font-weight="650" fill="#1f2937">Main claim</text>
+  <text x="360" y="190" font-size="10" fill="#8a94a6">supported by 2 sources</text>
+  <rect x="500" y="146" width="142" height="92" rx="10" fill="#fff" stroke="#d9dee6"/>
+  <rect x="500" y="146" width="142" height="5" fill="#39b878"/>
+  <text x="512" y="172" font-size="12" font-weight="650" fill="#1f2937">Evidence</text>
+  <text x="512" y="190" font-size="10" fill="#8a94a6">quote · p. 12</text>
+  <rect x="348" y="258" width="142" height="92" rx="10" fill="#fff" stroke="#d9dee6"/>
+  <rect x="348" y="258" width="142" height="5" fill="#8b6ce0"/>
+  <text x="360" y="284" font-size="12" font-weight="650" fill="#1f2937">Counterpoint</text>
+  <text x="360" y="302" font-size="10" fill="#8a94a6">needs more support</text>
+  <rect x="500" y="258" width="142" height="92" rx="10" fill="#fff" stroke="#d9dee6"/>
+  <rect x="500" y="258" width="142" height="5" fill="#f5b642"/>
+  <text x="512" y="284" font-size="12" font-weight="650" fill="#1f2937">Open thread</text>
+  <text x="512" y="302" font-size="10" fill="#8a94a6">3 comments</text>
+  <g stroke="#94a3b8" stroke-width="1.4" fill="none" marker-end="url(#arrow)">
+    <path d="M490 190 L500 190"/>
+    <path d="M419 238 L419 258"/>
+    <path d="M490 304 L500 304"/>
+  </g>
+  <text x="360" y="379" font-size="10" fill="#8a94a6">Breadcrumb: Main canvas › Key ideas · Esc to step out</text>
+</g>
+
+<!-- FRAME 3: collapsed chip -->
+<g>
+  <rect x="700" y="100" width="200" height="34" rx="17" fill="#f3f0ff" stroke="#8b6ce0" stroke-width="1.6"/>
+  <circle cx="719" cy="117" r="4.5" fill="#8b6ce0"/>
+  <text x="732" y="121" font-size="12" font-weight="650" fill="#6d47c4">Open questions</text>
+  <rect x="856" y="106" width="32" height="20" rx="10" fill="#8b6ce0"/><text x="862" y="120" font-size="10" font-weight="700" fill="#fff">5</text>
+</g>
+
+<!-- FRAME 4: a second expanded frame -->
+<g>
+  <rect x="700" y="160" width="210" height="150" rx="14" fill="#f7fdfa" stroke="#2fa36b" stroke-width="1.6" stroke-dasharray="6 5"/>
+  <rect x="700" y="160" width="210" height="30" rx="14" fill="#e4f7ee"/>
+  <rect x="700" y="186" width="210" height="4" fill="#2fa36b"/>
+  <circle cx="716" cy="175" r="4" fill="#2fa36b"/>
+  <text x="728" y="180" font-size="12" font-weight="650" fill="#1c7a4e">Next steps</text>
+  <text x="856" y="180" font-size="10" fill="#5c9c7c">2 cards</text>
+  <rect x="714" y="204" width="182" height="42" rx="8" fill="#fff" stroke="#d9dee6"/>
+  <rect x="714" y="204" width="182" height="4" fill="#39b878"/>
+  <text x="726" y="229" font-size="11" fill="#1f2937">Draft summary</text>
+  <rect x="714" y="258" width="182" height="42" rx="8" fill="#fff" stroke="#d9dee6"/>
+  <rect x="714" y="258" width="182" height="4" fill="#39b878"/>
+  <text x="726" y="283" font-size="11" fill="#1f2937">Share with group</text>
+</g>
+
+<!-- connector crossing into the dived frame -->
+<path d="M286 175 C305 170 312 172 330 180" stroke="#94a3b8" stroke-width="1.4" stroke-dasharray="4 4" fill="none" marker-end="url(#arrowDim)"/>
+
+<!-- dim everything outside the dived frame -->
+<rect x="56" y="44" width="904" height="496" fill="#fff" fill-opacity="0.76" mask="url(#spotlight)"/>
+
+<!-- crisp border + breadcrumb for the dived frame -->
+<rect x="330" y="95" width="330" height="330" rx="14" fill="none" stroke="#2563eb" stroke-width="2.4"/>
+<rect x="330" y="95" width="330" height="32" rx="14" fill="#e8f1ff" fill-opacity="0.96"/>
+<rect x="330" y="123" width="330" height="4" fill="#2563eb"/>
+<circle cx="346" cy="111" r="4" fill="#2563eb"/>
+<text x="358" y="116" font-size="12" font-weight="700" fill="#2359b0">Key ideas</text>
+<rect x="540" y="101" width="104" height="19" rx="9" fill="#2563eb"/>
+<text x="549" y="114" font-size="9" font-weight="700" fill="#fff">dived in</text>
+<rect x="326" y="58" width="200" height="24" rx="12" fill="#fff" stroke="#2563eb" stroke-width="1.4"/>
+<text x="338" y="74" font-size="11" font-weight="650" fill="#2359b0">Main canvas › Key ideas</text>
+<path d="M348 182 L348 190" stroke="#2563eb" stroke-width="1.4"/>
+
+<!-- the crossing connector's inside portion stays crisp -->
+<path d="M330 180 C340 178 344 178 350 180" stroke="#2563eb" stroke-width="1.6" fill="none" marker-end="url(#arrow)"/>
+<text x="296" y="158" font-size="10" font-weight="600" fill="#2359b0">link to sources</text>
+
+<!-- minimap -->
+<g>
+  <rect x="700" y="346" width="240" height="174" rx="13" fill="#fff" stroke="#d9dee6"/>
+  <text x="714" y="366" font-size="11" font-weight="650" fill="#334155">Minimap · whole board still visible</text>
+  <rect x="714" y="376" width="212" height="110" rx="6" fill="#f4f6f9" stroke="#e2e6ec"/>
+  <rect x="720" y="384" width="40" height="72" rx="3" fill="#fff1cc" stroke="#e0a72c"/>
+  <rect x="768" y="382" width="64" height="80" rx="3" fill="#dbeafe" stroke="#2563eb"/>
+  <rect x="844" y="384" width="38" height="7" rx="3" fill="#ede9fe" stroke="#8b6ce0"/>
+  <rect x="844" y="398" width="38" height="30" rx="3" fill="#e4f7ee" stroke="#2fa36b"/>
+  <rect x="766" y="380" width="68" height="84" rx="5" fill="#2563eb" fill-opacity="0.10" stroke="#2563eb" stroke-width="2"/>
+  <text x="714" y="505" font-size="10" fill="#8a94a6">view rectangle + frames stay in sync</text>
+</g>
+
+<!-- callout labels -->
+<g font-size="10" fill="#8a94a6">
+  <text x="92" y="418">expanded frame · cards visible</text>
+  <text x="700" y="148">collapsed → one chip, 5 cards tucked away</text>
+</g>
+</svg>

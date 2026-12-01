@@ -20,7 +20,7 @@ import {
   Unlink2,
   X,
 } from 'lucide-react';
-import { activeWorkspace, hiddenResourceIds, useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, hiddenResourceIds, softHiddenIds, useActiveWorkspace, useCanvas } from '@/store/canvas';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { boundsOf, type AlignMode } from '@/lib/arrange';
 import { CARD_COLORS } from '@/lib/cards';
@@ -48,9 +48,10 @@ export default function SelectionToolbar({ containerRef }: { containerRef: RefOb
   useLiveRectVersion();
 
   const hidden = hiddenResourceIds(workspace);
+  const dimmed = softHiddenIds(useCanvas.getState());
   const items = selectedIds
     .map((id) => workspace.resources.find((r) => r.id === id))
-    .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r!.minimized && !hidden.has(r!.id));
+    .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r!.minimized && !hidden.has(r!.id) && !dimmed.has(r!.id));
   if (items.length < 2 || items.some((r) => r.maximized)) return null;
 
   const ids = items.map((r) => r.id);

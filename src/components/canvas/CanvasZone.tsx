@@ -5,6 +5,7 @@ import {
   Bot,
   Columns3,
   FilePlus2,
+  Filter,
   Film,
   Grid2x2,
   Headphones,
@@ -27,6 +28,8 @@ import {
   Unlock,
 } from 'lucide-react';
 import CanvasViewport from './CanvasViewport';
+import CanvasFilterBar from './CanvasFilterBar';
+import ConnectorLegendPanel from './ConnectorLegendPanel';
 import MindmapOutlinePanel from './MindmapOutlinePanel';
 import SectionPanel from './SectionPanel';
 import BoardSwitcher from './BoardSwitcher';
@@ -97,6 +100,8 @@ function CanvasToolbar() {
   const toggleChat = useApp((state) => state.toggleChat);
   const sectionsOpen = useSectionsPanel((state) => state.open);
   const toggleSections = useSectionsPanel((state) => state.toggle);
+  const filterOpen = useCanvas((state) => state.filterOpen);
+  const filterActive = useCanvas((state) => state.filter.query.trim() !== '' || state.filter.tags.length > 0 || state.filter.statuses.length > 0 || state.filter.types.length > 0);
   const zoom = workspace.view.zoom;
   const frozen = locked || workspace.resources.some((r) => r.maximized);
   const hasWindows = workspace.resources.some((r) => !r.minimized);
@@ -164,6 +169,18 @@ function CanvasToolbar() {
         <PanelLeft size={14} />
         <span className="toolbar-label">Sections</span>
       </button>
+      <button
+        type="button"
+        className={cn('toolbar-btn', (filterOpen || filterActive) && 'toolbar-btn-active')}
+        onClick={() => canvas().setFilterOpen(!filterOpen)}
+        title="Filter canvas items (/)"
+        aria-label="Filter canvas items"
+        aria-pressed={filterOpen}
+      >
+        <Filter size={14} />
+        <span className="toolbar-label">Filter</span>
+      </button>
+      <ConnectorLegendPanel asToolbarButton />
       <ArrangeMenu hasWindows={hasWindows} />
       <button type="button" className="toolbar-btn" onClick={() => canvas().undo()} disabled={!canUndo} title="Undo layout change (Ctrl+Z)" aria-label="Undo layout change (Ctrl+Z)">
         <Undo2 size={14} />
@@ -212,6 +229,7 @@ export default function CanvasZone() {
   return (
     <div className="canvas-zone">
       <CanvasToolbar />
+      <CanvasFilterBar />
       <CanvasViewport />
       <MindmapOutlinePanel />
       <SectionPanel />

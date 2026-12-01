@@ -13,7 +13,7 @@ import CardsNoteHost from './CardsNoteHost';
 import Minimap from './Minimap';
 import MinimizedDock from './MinimizedDock';
 import { openContextMenu } from '@/components/ui/ContextMenu';
-import { activeWorkspace, hiddenResourceIds, renderableResourceIds, screenToWorld, useCanvas, type CanvasStore } from '@/store/canvas';
+import { activeWorkspace, hiddenResourceIds, renderableResourceIds, screenToWorld, softHiddenIds, useCanvas, type CanvasStore } from '@/store/canvas';
 import { useApp } from '@/store/app';
 import { toast } from '@/store/toast';
 import { useConnectUi } from '@/store/connect';
@@ -260,6 +260,10 @@ export default function CanvasViewport() {
       } else if (key === 'm' && !mod && !event.altKey && !event.shiftKey) {
         // M — show or hide the minimap (only reached when no PDF window consumes the key)
         state.setMinimapCollapsed(!state.minimapCollapsed);
+      } else if (event.key === '/' && !mod && !event.altKey && !onControl) {
+        // / — open the canvas filter (never while typing in a field)
+        state.setFilterOpen(true);
+        requestAnimationFrame(() => document.querySelector<HTMLInputElement>('.canvas-filter-input')?.focus());
       } else if ((key === 'delete' || key === 'backspace') && !mod && state.selectedIds.length > 0) {
         closeSelectedCards();
       } else if (!mod && !event.altKey && state.selectedIds.length > 0 && ['arrowleft', 'arrowright', 'arrowup', 'arrowdown'].includes(key)) {
@@ -369,10 +373,12 @@ export default function CanvasViewport() {
     const hits = (a: { x: number; y: number }, b: { x: number; y: number }) => {
       const w1 = clientToWorld(Math.min(a.x, b.x), Math.min(a.y, b.y));
       const w2 = clientToWorld(Math.max(a.x, b.x), Math.max(a.y, b.y));
-      const workspace = activeWorkspace(useCanvas.getState());
+      const state = useCanvas.getState();
+      const workspace = activeWorkspace(state);
       const hidden = hiddenResourceIds(workspace);
+      const dimmed = softHiddenIds(state);
       return workspace.resources
-        .filter((r) => !r.minimized && !r.maximized && !hidden.has(r.id) && r.x < w2.x && r.x + r.width > w1.x && r.y < w2.y && r.y + r.height > w1.y)
+        .filter((r) => !r.minimized && !r.maximized && !hidden.has(r.id) && !dimmed.has(r.id) && r.x < w2.x && r.x + r.width > w1.x && r.y < w2.y && r.y + r.height > w1.y)
         .map((r) => r.id);
     };
     const onMove = (e: PointerEvent) => {

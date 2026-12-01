@@ -12,6 +12,37 @@ export interface Box {
   height: number;
 }
 
+/**
+ * Relationship vocabulary. A connector without a `kind` is the original
+ * neutral link, so saved boards and mind-map edges keep their exact look.
+ */
+export const CONNECTOR_KINDS = [
+  { id: 'supports', label: 'Supports', description: 'Backs up or backs the claim' },
+  { id: 'contradicts', label: 'Contradicts', description: 'Disagrees with the target' },
+  { id: 'derives', label: 'Derives from', description: 'Comes out of the target' },
+  { id: 'cites', label: 'Cites', description: 'Points to a source' },
+  { id: 'sequence', label: 'Leads to', description: 'Comes next in a process' },
+  { id: 'related', label: 'Related to', description: 'Loose association' },
+] as const;
+
+export type ConnectorKind = (typeof CONNECTOR_KINDS)[number]['id'];
+
+export interface ConnectorKindMeta {
+  id: ConnectorKind;
+  label: string;
+  description: string;
+}
+
+export const NEUTRAL_KIND: ConnectorKindMeta = { id: 'related', label: 'Link', description: 'An untyped connection' };
+
+export function connectorKindMeta(kind: unknown): ConnectorKindMeta {
+  return CONNECTOR_KINDS.find((entry) => entry.id === kind) ?? NEUTRAL_KIND;
+}
+
+export function isConnectorKind(value: unknown): value is ConnectorKind {
+  return typeof value === 'string' && CONNECTOR_KINDS.some((entry) => entry.id === value);
+}
+
 export interface Connector {
   id: string;
   from: string;
@@ -20,6 +51,8 @@ export interface Connector {
   toSide: Side;
   label?: string;
   arrow: boolean;
+  /** Optional relationship type; absent means the original neutral link. */
+  kind?: ConnectorKind;
 }
 
 const SIDES: Side[] = ['n', 'e', 's', 'w'];
@@ -169,6 +202,7 @@ export function migrateConnectors(raw: unknown, validIds: ReadonlySet<string>, m
       toSide: isSide(data.toSide) ? data.toSide : 'w',
       label: typeof data.label === 'string' && data.label.trim() ? data.label.trim().slice(0, 120) : undefined,
       arrow: data.arrow !== false,
+      ...(isConnectorKind(data.kind) ? { kind: data.kind } : {}),
     };
     if (result.some((existing) => sameConnection(existing, connector))) continue;
     ids.add(connector.id);

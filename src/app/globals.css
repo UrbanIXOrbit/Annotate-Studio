@@ -1680,6 +1680,141 @@ input[type='checkbox'] {
   flex: 1;
 }
 
+/* Soft filter bar: a compact strip that never changes the board itself. */
+.canvas-filter-bar {
+  height: 40px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 12px;
+  background: var(--bg-elevated);
+  border-bottom: 1px solid var(--border);
+  position: relative;
+  z-index: 4;
+}
+
+.canvas-filter-icon {
+  color: var(--primary);
+  flex-shrink: 0;
+}
+
+.canvas-filter-input {
+  flex: 1;
+  min-width: 120px;
+  max-width: 460px;
+  height: 28px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.canvas-filter-input:focus-visible {
+  border-color: var(--primary);
+}
+
+.canvas-filter-input::placeholder {
+  color: var(--text-muted);
+}
+
+.canvas-filter-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 550;
+  white-space: nowrap;
+}
+
+.canvas-filter-chip:hover {
+  color: var(--text-primary);
+}
+
+.canvas-filter-chip.active {
+  border-color: var(--primary);
+  background: var(--primary-soft-strong);
+  color: var(--primary);
+}
+
+.canvas-filter-badge {
+  display: inline-grid;
+  place-items: center;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 8px;
+  background: var(--primary);
+  color: var(--bg-surface);
+  font-size: 10px;
+  font-weight: 700;
+}
+
+.canvas-filter-count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11.5px;
+  white-space: nowrap;
+}
+
+.canvas-filter-menu {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-height: 320px;
+  overflow-y: auto;
+}
+
+.canvas-filter-group-title {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin-bottom: 5px;
+}
+
+.canvas-filter-options {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.canvas-filter-option {
+  padding: 4px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--bg-surface);
+  color: var(--text-secondary);
+  font-size: 11.5px;
+}
+
+.canvas-filter-option:hover {
+  color: var(--text-primary);
+}
+
+.canvas-filter-option.active {
+  border-color: var(--primary);
+  background: var(--primary-soft-strong);
+  color: var(--primary);
+  font-weight: 600;
+}
+
+.canvas-filter-empty {
+  color: var(--text-muted);
+  font-size: 11.5px;
+  margin: 0;
+}
+
 .workspace-btn {
   max-width: 220px;
   color: var(--text-primary);
@@ -2219,6 +2354,18 @@ input[type='checkbox'] {
 }
 
 .cw-minimized {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+/* Soft filter: non-matches stay mounted so their in-app state is preserved. */
+.cw-filter-dim {
+  opacity: 0.16;
+  pointer-events: none;
+  transition: opacity 0.15s ease;
+}
+
+.cw-filter-hidden {
   visibility: hidden;
   pointer-events: none;
 }
@@ -11542,6 +11689,7 @@ input[type='checkbox'] {
 .app.focus-mode .chat-dock,
 .app.focus-mode .chat-floating,
 .app.focus-mode .canvas-toolbar,
+.app.focus-mode .canvas-filter-bar,
 .app.focus-mode .activity-panel,
 .app.focus-mode .arrange-panel,
 .app.focus-mode .selection-toolbar,
@@ -13428,4 +13576,138 @@ input[type='checkbox'] {
   top: -7px;
   width: 1px;
   height: 15px;
+}
+
+/* Connectors attached to filtered-out windows fade but never dangle. */
+.connector-filter-dim {
+  opacity: 0.12;
+}
+
+.connector-filter-dim .connector-hit,
+button.connector-filter-dim {
+  pointer-events: none;
+}
+
+/* Filtered-out items fade on the minimap; frames and the viewport stay put. */
+.minimap-filter-dim {
+  opacity: 0.15;
+}
+
+/* ── Typed relationships ─────────────────────────────────────────────────
+   Kinds are opt-in: an untyped connector keeps the original neutral styling. */
+.connector-kind-supports { --connector-color: #16a34a; --connector-dash: none; }
+.connector-kind-contradicts { --connector-color: #dc2626; --connector-dash: 8 5; }
+.connector-kind-derives { --connector-color: #2563eb; --connector-dash: none; }
+.connector-kind-cites { --connector-color: #7c3aed; --connector-dash: 2 4; }
+.connector-kind-sequence { --connector-color: #d97706; --connector-dash: none; }
+.connector-kind-related { --connector-color: #64748b; --connector-dash: 5 4; }
+
+.connector .connector-line {
+  stroke: var(--connector-color, var(--text-muted));
+  stroke-dasharray: var(--connector-dash, none);
+}
+
+.connector .connector-arrow {
+  fill: var(--connector-color, var(--text-muted));
+}
+
+.connector-label[class*="connector-kind-"] {
+  border-color: var(--connector-color, var(--border-strong));
+}
+
+.connector-kind-dot {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  background: var(--connector-color, #64748b);
+  flex-shrink: 0;
+}
+
+/* Legend popover */
+.connector-legend {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.connector-legend-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 4px;
+}
+
+.connector-legend-head strong {
+  font-size: 12.5px;
+}
+
+.connector-legend-note {
+  color: var(--text-muted);
+  font-size: 11px;
+  margin: 6px 0 0;
+  line-height: 1.4;
+}
+
+.connector-legend-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  text-align: left;
+  color: var(--text-secondary);
+}
+
+.connector-legend-row:hover {
+  background: var(--bg-elevated);
+}
+
+.connector-legend-row.active {
+  border-color: var(--connector-color, var(--primary));
+  background: var(--bg-elevated);
+  color: var(--text-primary);
+}
+
+.connector-legend-swatch {
+  width: 28px;
+  height: 0;
+  border-top: 2px solid var(--connector-color, var(--text-muted));
+  flex-shrink: 0;
+}
+
+.connector-legend-text {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+
+.connector-legend-text strong {
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.connector-legend-text small {
+  color: var(--text-muted);
+  font-size: 10.5px;
+}
+
+.connector-legend-count {
+  margin-left: auto;
+  color: var(--text-muted);
+  font-size: 11px;
+  flex-shrink: 0;
+}
+
+.minimap-link[class*="connector-kind-"] {
+  stroke: var(--connector-color, var(--text-muted));
+}
+
+.minimap-link.minimap-link-selected {
+  stroke: var(--primary);
 }

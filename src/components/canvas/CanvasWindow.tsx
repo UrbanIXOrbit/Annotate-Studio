@@ -30,6 +30,7 @@ import {
   type Resource,
 } from '@/store/canvas';
 import { isFocusTarget, useFocus } from '@/store/focus';
+import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
 import { useSettings } from '@/store/settings';
 import { screenToWorld } from '@/store/canvas';
 import { useMindmapDrop } from '@/store/mindmap-drop';
@@ -129,6 +130,11 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
   const resizeCleanup = useRef<null | (() => void)>(null);
   const [interaction, setInteraction] = useState<'dragging' | 'resizing' | null>(null);
   const focused = useFocus((state) => state.focusedId === resource.id);
+  // A soft filter dims windows without unmounting them, so PDF pages, scroll
+  // positions, in-progress edits and media playback all survive filtering.
+  const filterDimmed = useCanvas((state) => isFilterActive(state.filter) && !matchesFilter(resource, state.filter));
+  const isolate = useCanvas((state) => state.filter.isolate);
+  const dimmed = filterDimmed && !focused && !resource.maximized;
   const isDropTarget = useMindmapDrop((state) => state.targetId === resource.id);
 
   // A gesture can be interrupted by the window closing or the view switching.
@@ -600,17 +606,18 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         resource.mindmap && 'cw-mindmap',
         isDropTarget && 'cw-mindmap-drop',
         resource.minimized && 'cw-minimized',
+        dimmed && (isolate ? 'cw-filter-hidden' : 'cw-filter-dim'),
         interaction && `cw-${interaction}`,
       )}
       style={style}
-      inert={resource.minimized || undefined}
-      aria-hidden={resource.minimized || undefined}
+      inert={resource.minimized || dimmed || undefined}
+      aria-hidden={resource.minimized || dimmed || undefined}
       data-window-id={resource.id}
       data-window-type={resource.type}
       data-active={selected ? 'true' : undefined}
       role="group"
       aria-label={`${resource.title} window`}
-      tabIndex={resource.minimized ? -1 : 0}
+      tabIndex={resource.minimized || dimmed ? -1 : 0}
       onFocus={() => useCanvas.getState().select(resource.id)}
       onKeyDown={onWindowKeyDown}
       onPointerDownCapture={activate}

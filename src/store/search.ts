@@ -5,7 +5,7 @@ import { isTauri, type StudyFile } from '@/lib/tauri-commands';
 import { isExternalPath, stripExtension } from '@/lib/utils';
 import { fileKey, useAnnotations, type AnnotationFile } from '@/store/annotations';
 import { useApp } from '@/store/app';
-import { useCanvas, type ResourceType } from '@/store/canvas';
+import { softHiddenIds, useCanvas, type ResourceType } from '@/store/canvas';
 import { useLibrary } from '@/store/library';
 import { useNotes } from '@/store/notes';
 import { useSettings } from '@/store/settings';
@@ -288,6 +288,8 @@ export function openSearchHit(hit: SearchHit): boolean {
   if (hit.resourceId) {
     const exists = canvas.workspaces.some((workspace) => workspace.resources.some((resource) => resource.id === hit.resourceId));
     if (exists) {
+      // A search jump must land on a visible window, not a ghosted one.
+      if (softHiddenIds(useCanvas.getState()).has(hit.resourceId)) useCanvas.getState().clearFilter();
       canvas.focusResource(hit.resourceId);
       setView('canvas');
       return true;

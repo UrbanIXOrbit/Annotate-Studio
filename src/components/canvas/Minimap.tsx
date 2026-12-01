@@ -9,6 +9,8 @@ import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { clamp, cn } from '@/lib/utils';
 import { formatRulerLabel } from '@/lib/ruler-format';
 import { axisInterval, crossAxisCenter, itemsNearAxis } from '@/lib/ruler-scope';
+import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
+import { useFocus } from '@/store/focus';
 
 const WIDTH = 196;
 const HEIGHT = 128;
@@ -96,12 +98,23 @@ export default function Minimap() {
   const viewRect = visibleWorldRect(view, viewport);
   const liveBox = (resource: Resource) => getLiveRect(resource.id) ?? resource;
   const boxes = useMemo(() => visible.map((resource) => ({ ...liveBox(resource), id: resource.id })), [visible, liveVersion]);
+  const filter = useCanvas((state) => state.filter);
+  const kindFilter = useCanvas((state) => state.connectorKindFilter);
+  const focusedId = useFocus((state) => state.focusedId);
+  const filterOn = isFilterActive(filter);
+  const dimmedIds = useMemo(() => {
+    if (!filterOn) return new Set<string>();
+    return new Set(visible.filter((resource) => !resource.maximized && resource.id !== focusedId && !matchesFilter(resource, filter)).map((resource) => resource.id));
+  }, [visible, filter, filterOn, focusedId]);
+  // The rulers scope to whatever the soft filter shows; map geometry (frames,
+  // viewport rectangle) still covers the whole board.
+  const scopeBoxes = filterOn ? boxes.filter((box) => !dimmedIds.has(box.id ?? '')) : boxes;
   const scopedByY = linkedAxes && axisScope?.axis === 'y';
   const scopedByX = linkedAxes && axisScope?.axis === 'x';
   const toleranceX = Math.max(160, viewRect.width * 0.25);
   const toleranceY = Math.max(160, viewRect.height * 0.25);
-  const xScopeBoxes = scopedByY ? itemsNearAxis(boxes, 'y', axisScope.value, toleranceY) : boxes;
-  const yScopeBoxes = scopedByX ? itemsNearAxis(boxes, 'x', axisScope.value, toleranceX) : boxes;
+  const xScopeBoxes = scopedByY ? itemsNearAxis(scopeBoxes, 'y', axisScope.value, toleranceY) : scopeBoxes;
+  const yScopeBoxes = scopedByX ? itemsNearAxis(scopeBoxes, 'x', axisScope.value, toleranceX) : scopeBoxes;
   const resourceById = useMemo(() => new Map(visible.map((resource) => [resource.id, resource])), [visible]);
 
   /** Whether a window currently appears on screen — used to dim the rest on the map. */
@@ -151,9 +164,11 @@ export default function Minimap() {
         if (!from || !to) return [];
         const fromBox = { x: from.x, y: from.y, width: from.width, height: from.height };
         const toBox = { x: to.x, y: to.y, width: to.width, height: to.height };
-        return [{ id: connector.id, selected: connector.id === selectedConnectorId, from: anchorPoint(fromBox, connector.fromSide), to: anchorPoint(toBox, connector.toSide) }];
+        const faded = dimmedIds.has(connector.from) || dimmedIds.has(connector.to)
+          || (kindFilter !== null && connector.kind !== kindFilter);
+        return [{ id: connector.id, selected: connector.id === selectedConnectorId, kind: connector.kind, from: anchorPoint(fromBox, connector.fromSide), to: anchorPoint(toBox, connector.toSide), dimmed: faded }];
       }),
-    [workspace.connectors, byId, selectedConnectorId],
+    [workspace.connectors, byId, selectedConnectorId, dimmedIds, kindFilter],
   );
 
   // A different workspace or board starts from the fitted map again.
@@ -288,10 +303,14 @@ export default function Minimap() {
       const interval = axisInterval(xScopeBoxes, 'x', 60);
       if (interval) return { x: interval.start, width: interval.size };
     }
+    if (filterOn && xScopeBoxes.length > 0) {
+      const interval = axisInterval(xScopeBoxes, 'x', 60);
+      if (interval) return { x: interval.start, width: interval.size };
+    }
     const minX = Math.min(...boxes.map((box) => box.x), viewRect.x) - 60;
     const maxX = Math.max(...boxes.map((box) => box.x + box.width), viewRect.x + viewRect.width) + 60;
     return { x: minX, width: Math.max(120, maxX - minX) };
-  }, [boxes, scopedByY, xScopeBoxes, viewRect.x, viewRect.width]);
+  }, [boxes, filterOn, scopedByY, xScopeBoxes, viewRect.x, viewRect.width]);
 
   const ruler = useMemo(() => {
     const span = Math.max(1, rulerBounds.width);
@@ -364,10 +383,14 @@ export default function Minimap() {
       const interval = axisInterval(yScopeBoxes, 'y', 60);
       if (interval) return { y: interval.start, height: interval.size };
     }
+    if (filterOn && yScopeBoxes.length > 0) {
+      const interval = axisInterval(yScopeBoxes, 'y', 60);
+      if (interval) return { y: interval.start, height: interval.size };
+    }
     const minY = Math.min(...boxes.map((box) => box.y), viewRect.y) - 60;
     const maxY = Math.max(...boxes.map((box) => box.y + box.height), viewRect.y + viewRect.height) + 60;
     return { y: minY, height: Math.max(120, maxY - minY) };
-  }, [boxes, scopedByX, yScopeBoxes, viewRect.y, viewRect.height]);
+  }, [boxes, filterOn, scopedByX, yScopeBoxes, viewRect.y, viewRect.height]);
 
   const yRuler = useMemo(() => {
     const span = Math.max(1, rulerBoundsY.height);
@@ -708,6 +731,7 @@ export default function Minimap() {
                   'minimap-window',
                   `minimap-${resource.type}`,
                   !overlapsView(box) && 'minimap-out',
+                  dimmedIds.has(resource.id) && 'minimap-filter-dim',
                   floored && 'minimap-tiny',
                   resource.id === selectedId && 'minimap-selected',
                 )}
@@ -748,7 +772,7 @@ export default function Minimap() {
               return (
                 <line
                   key={line.id}
-                  className={cn('minimap-link', line.selected && 'minimap-link-selected')}
+                  className={cn('minimap-link', line.kind && `connector-kind-${line.kind}`, line.selected && 'minimap-link-selected', line.dimmed && 'minimap-filter-dim')}
                   x1={a.x}
                   y1={a.y}
                   x2={b.x}

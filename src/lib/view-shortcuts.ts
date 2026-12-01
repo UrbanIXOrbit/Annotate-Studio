@@ -40,6 +40,7 @@ export const APP_SHORTCUTS: Array<{ keys: string; action: string }> = [
     action: `Go to ${VIEW_SHORTCUTS.map((item) => item.label.toLowerCase()).join(', ')}`,
   },
   { keys: `${MOD} + K`, action: 'Search across notes, PDFs, books and highlights' },
+  { keys: '/', action: 'Open the canvas filter (text, tag, status, type); Isolate hides non-matches' },
   { keys: '?', action: 'Show this shortcut sheet' },
   { keys: `${MOD} + J`, action: 'Show or hide the assistant' },
   { keys: 'Drag background / Space + drag / middle mouse', action: 'Pan the canvas' },

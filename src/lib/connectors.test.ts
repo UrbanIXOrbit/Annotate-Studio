@@ -3,7 +3,9 @@ import assert from 'node:assert/strict';
 import {
   anchorPoint,
   connectorGeometry,
+  connectorKindMeta,
   hitTestBox,
+  isConnectorKind,
   migrateConnectors,
   nearestSide,
   oppositeSide,
@@ -85,6 +87,27 @@ test('migrateConnectors drops invalid, dangling, duplicate and self connectors',
   assert.equal(result[1].fromSide, 'e');
   assert.equal(result[1].arrow, false);
   assert.deepEqual(migrateConnectors('not an array', valid, makeId), []);
+});
+
+test('migrateConnectors keeps valid relationship kinds and drops unknown ones', () => {
+  const valid = new Set(['a', 'b']);
+  const result = migrateConnectors(
+    [
+      { id: 'k1', from: 'a', to: 'b', fromSide: 'e', toSide: 'w', kind: 'supports' },
+      { id: 'k2', from: 'b', to: 'a', fromSide: 'w', toSide: 'e', kind: 'made-up' },
+    ],
+    valid,
+    () => 'new',
+  );
+  assert.equal(result[0].kind, 'supports');
+  assert.equal(result[1].kind, undefined);
+});
+
+test('relationship kinds fall back to the neutral link', () => {
+  assert.equal(isConnectorKind('contradicts'), true);
+  assert.equal(isConnectorKind('contradict'), false);
+  assert.deepEqual(connectorKindMeta(undefined).label, 'Link');
+  assert.equal(connectorKindMeta('cites').label, 'Cites');
 });
 
 test('sameConnection compares endpoints and sides, not ids', () => {
