@@ -8,7 +8,9 @@ import {
   FileText,
   Film,
   Headphones,
+  EyeOff,
   Image as ImageIcon,
+  Lock,
   Maximize2,
   Mic,
   Minimize2,
@@ -16,6 +18,7 @@ import {
   NotebookPen,
   Newspaper,
   Pencil,
+  Pin,
   ScanSearch,
   Star,
   StickyNote,
@@ -175,7 +178,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
 
   const startDrag = (event: React.PointerEvent<HTMLElement>) => {
     setContentWindow(null);
-    if (event.button !== 0 || resource.maximized) return;
+    if (event.button !== 0 || resource.maximized || resource.lockedByUser) return;
     if ((event.target as Element).closest('button, input, textarea, [data-no-drag]')) return;
     const frame = frameRef.current;
     if (!frame) return;
@@ -299,7 +302,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
 
   const startResize = (event: React.PointerEvent<HTMLDivElement>, edge: Handle) => {
     setContentWindow(null);
-    if (event.button !== 0) return;
+    if (event.button !== 0 || resource.lockedByUser) return;
     const frame = frameRef.current;
     if (!frame) return;
     event.preventDefault();
@@ -499,7 +502,32 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         onSelect: () => void copyText(resource.filePath ?? '').then((ok) => ok && toast.success('Path copied')),
       });
     }
-    items.push('separator', { label: 'Close', icon: <X size={13} />, danger: true, onSelect: () => canvas.closeResource(resource.id) });
+    items.push(
+      'separator',
+      {
+        label: resource.lockedByUser ? 'Unlock item' : 'Lock item',
+        icon: <Lock size={13} />,
+        onSelect: () => canvas.toggleItemFlag(resource.id, 'lockedByUser'),
+      },
+      {
+        label: resource.pinned ? 'Unpin item' : 'Pin on top',
+        icon: <Pin size={13} />,
+        onSelect: () => canvas.toggleItemFlag(resource.id, 'pinned'),
+      },
+      {
+        label: 'Hide item',
+        icon: <EyeOff size={13} />,
+        onSelect: () => canvas.toggleItemFlag(resource.id, 'userHidden'),
+      },
+      'separator',
+      {
+        label: 'Close',
+        icon: <X size={13} />,
+        danger: true,
+        disabled: resource.lockedByUser,
+        onSelect: () => canvas.closeResource(resource.id),
+      },
+    );
     openContextMenu(event, items);
   };
 
@@ -516,7 +544,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
           transform: `translate(${resource.x}px, ${resource.y}px)`,
           width: resource.width,
           height: resource.height,
-          zIndex: resource.z,
+          zIndex: resource.pinned ? 900_000 : resource.z,
         };
 
   const onWindowKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
@@ -606,6 +634,8 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         resource.mindmap && 'cw-mindmap',
         isDropTarget && 'cw-mindmap-drop',
         resource.minimized && 'cw-minimized',
+        resource.lockedByUser && 'cw-user-locked',
+        resource.pinned && 'cw-user-pinned',
         dimmed && (isolate ? 'cw-filter-hidden' : 'cw-filter-dim'),
         interaction && `cw-${interaction}`,
       )}
@@ -658,6 +688,8 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
           </span>
         )}
         <div className="cw-actions" data-no-drag>
+          {resource.lockedByUser && <span className="cw-flag-icon" title="Locked — position fixed"><Lock size={12} /></span>}
+          {resource.pinned && <span className="cw-flag-icon cw-flag-pin" title="Pinned — always on top"><Pin size={12} /></span>}
           {resource.mindmap && (
             <button
               type="button"

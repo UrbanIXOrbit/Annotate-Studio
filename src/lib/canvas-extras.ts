@@ -19,6 +19,7 @@ export interface BoardTemplate {
   resources: unknown[];
   connectors: unknown[];
   groups: unknown[];
+  regions: unknown[];
 }
 
 export type CanvasTemplate = CardTemplate | BoardTemplate;
@@ -32,6 +33,7 @@ export interface BoardSnapshot {
   resources: unknown[];
   connectors: unknown[];
   groups: unknown[];
+  regions: unknown[];
 }
 
 export interface TrashEntry {
@@ -57,7 +59,7 @@ export function sanitizeTemplates(raw: unknown): CanvasTemplate[] {
     if (data.kind === 'board') {
       return [{
         id, kind: 'board', name: name.slice(0, 80),
-        resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups),
+        resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions),
       }];
     }
     return [{
@@ -82,7 +84,7 @@ export function sanitizeSnapshots(raw: unknown): BoardSnapshot[] {
       boardId: text(data.boardId),
       name: text(data.name).slice(0, 80),
       at: typeof data.at === 'number' && Number.isFinite(data.at) ? data.at : Date.now(),
-      resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups),
+      resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions),
     }];
   });
 }

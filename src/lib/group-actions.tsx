@@ -196,11 +196,14 @@ export function closeSelectedCards(): void {
 }
 
 export function nudgeSelection(dx: number, dy: number): void {
-  const ids = selectedItemIds();
+  const state = useCanvas.getState();
+  const workspace = activeWorkspace(state);
+  const byId = new Map(workspace.resources.map((resource) => [resource.id, resource]));
+  const ids = selectedItemIds().filter((id) => !byId.get(id)?.lockedByUser);
   if (ids.length === 0) return;
   const positions: Record<string, { x: number; y: number }> = {};
   for (const item of itemsFor(ids)) positions[item.id] = { x: item.x + dx, y: item.y + dy };
-  useCanvas.getState().placeResources(positions);
+  useCanvas.getState().placeResources(positions, { respectRegions: true });
 }
 
 // ───────── tidying ─────────

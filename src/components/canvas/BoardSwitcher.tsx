@@ -93,6 +93,7 @@ export default function BoardSwitcher() {
       resources: workspace.resources,
       connectors: workspace.connectors,
       groups: workspace.groups,
+      regions: workspace.regions,
     };
     state.saveTemplate(template);
   };
@@ -105,7 +106,7 @@ export default function BoardSwitcher() {
     const list = state.boards[state.activeWorkspaceId] ?? [];
     const board = list.find((item) => item.id === id);
     if (!board) return;
-    state.replaceBoardContent(id, template.resources as never, template.connectors as never, template.groups as never);
+    state.replaceBoardContent(id, template.resources as never, template.connectors as never, template.groups as never, template.regions as never);
     setOpen(false);
   };
 
@@ -141,6 +142,7 @@ export default function BoardSwitcher() {
         (Array.isArray(data.resources) ? data.resources : []) as never,
         (Array.isArray(data.connectors) ? data.connectors : []) as never,
         (Array.isArray(data.groups) ? data.groups : []) as never,
+        (Array.isArray(data.regions) ? data.regions : []) as never,
       );
     } catch (reason) {
       console.warn('Could not import canvas', reason);

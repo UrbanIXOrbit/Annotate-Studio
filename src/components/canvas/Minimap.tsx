@@ -11,6 +11,7 @@ import { formatRulerLabel } from '@/lib/ruler-format';
 import { axisInterval, crossAxisCenter, itemsNearAxis } from '@/lib/ruler-scope';
 import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
 import { useFocus } from '@/store/focus';
+import { regionColor, regionDisplayRect } from '@/lib/regions';
 
 const WIDTH = 196;
 const HEIGHT = 128;
@@ -127,17 +128,17 @@ export default function Minimap() {
   // reaches past the content.
   const layout = useMemo((): MinimapLayout => {
     const boxes = visible.map(liveBox);
-    const minX = Math.min(...boxes.map((r) => r.x));
-    const minY = Math.min(...boxes.map((r) => r.y));
-    const maxX = Math.max(...boxes.map((r) => r.x + r.width));
-    const maxY = Math.max(...boxes.map((r) => r.y + r.height));
+    const maxX = Math.max(...boxes.map((r) => r.x + r.width), ...workspace.regions.map((r) => r.rect.x + r.rect.width));
+    const maxY = Math.max(...boxes.map((r) => r.y + r.height), ...workspace.regions.map((r) => r.rect.y + r.rect.height));
+    const minX = Math.min(...boxes.map((r) => r.x), ...workspace.regions.map((r) => r.rect.x));
+    const minY = Math.min(...boxes.map((r) => r.y), ...workspace.regions.map((r) => r.rect.y));
     const pad = 60;
     const bounds = { x: minX - pad, y: minY - pad, width: maxX - minX + pad * 2, height: maxY - minY + pad * 2 };
     const scale = Math.min(width / bounds.width, height / bounds.height);
     const offsetX = (width - bounds.width * scale) / 2;
     const offsetY = (height - bounds.height * scale) / 2;
     return { bounds, scale, offsetX, offsetY };
-  }, [visible, width, height, liveVersion]);
+  }, [visible, width, height, liveVersion, workspace.regions]);
 
   const byId = useMemo(() => new Map(visible.map((r) => [r.id, liveBox(r)])), [visible, liveVersion]);
 
@@ -715,6 +716,22 @@ export default function Minimap() {
                   rx={2}
                   stroke={frame.color}
                   fill={frame.color}
+                />
+              );
+            })}
+            {workspace.regions.map((region) => {
+              const box = projectViewport(regionDisplayRect(region));
+              return (
+                <rect
+                  key={region.id}
+                  className="minimap-region"
+                  x={box.left}
+                  y={box.top}
+                  width={Math.max(MIN_SIZE, box.width)}
+                  height={Math.max(MIN_SIZE, box.height)}
+                  rx={2}
+                  stroke={regionColor(region)}
+                  fill={regionColor(region)}
                 />
               );
             })}

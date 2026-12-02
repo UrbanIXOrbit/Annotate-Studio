@@ -4,6 +4,8 @@ import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useSta
 import { useShallow } from 'zustand/react/shallow';
 import { Copy, FilePlus2, Film, Headphones, ImagePlus, LayoutGrid, Lock, Mic, Newspaper, NotebookPen, Sparkles, StickyNote, Unlock, Upload } from 'lucide-react';
 import CanvasWindow from './CanvasWindow';
+import HiddenItemsLayer from './HiddenItemsLayer';
+import RegionLayer from './RegionLayer';
 import ConnectorLayer from './ConnectorLayer';
 import GroupLayer from './GroupLayer';
 import AlignmentGuides from './AlignmentGuides';
@@ -13,6 +15,8 @@ import CardsNoteHost from './CardsNoteHost';
 import Minimap from './Minimap';
 import MinimizedDock from './MinimizedDock';
 import { openContextMenu } from '@/components/ui/ContextMenu';
+import { promptDialog } from '@/store/dialogs';
+import { useRegionsPanel } from '@/store/regions-panel';
 import { activeWorkspace, hiddenResourceIds, renderableResourceIds, screenToWorld, softHiddenIds, useCanvas, type CanvasStore } from '@/store/canvas';
 import { useApp } from '@/store/app';
 import { toast } from '@/store/toast';
@@ -406,6 +410,11 @@ export default function CanvasViewport() {
       return;
     }
     if (event.button !== 0 || !isBackground(event.target)) return;
+    if (regionTool && !locked) {
+      event.preventDefault();
+      regionStart.current = clientToWorld(event.clientX, event.clientY);
+      return;
+    }
     if (event.shiftKey && !locked) {
       startMarquee(event);
       return;
@@ -505,6 +514,47 @@ export default function CanvasViewport() {
 
   const step = gridStep(view.zoom);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
+  const regionTool = useCanvas((state) => state.regionTool);
+  const [draftRegion, setDraftRegion] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
+  const regionStart = useRef<{ x: number; y: number } | null>(null);
+
+  useEffect(() => {
+    if (!regionTool) return;
+    const onMove = (event: PointerEvent) => {
+      const start = regionStart.current;
+      if (!start) return;
+      const point = clientToWorld(event.clientX, event.clientY);
+      setDraftRegion({
+        x: Math.min(start.x, point.x), y: Math.min(start.y, point.y),
+        width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y),
+      });
+    };
+    const onUp = async (event: PointerEvent) => {
+      const start = regionStart.current;
+      regionStart.current = null;
+      setDraftRegion(null);
+      if (!start) return;
+      const point = clientToWorld(event.clientX, event.clientY);
+      const rect = {
+        x: Math.min(start.x, point.x), y: Math.min(start.y, point.y),
+        width: Math.abs(point.x - start.x), height: Math.abs(point.y - start.y),
+      };
+      if (rect.width < 80 || rect.height < 80) return;
+      const id = useCanvas.getState().addRegion(rect, useCanvas.getState().regionDrawCategory);
+      const name = await promptDialog({ title: 'Name this region', initialValue: 'Concept region', confirmLabel: 'Create region' });
+      if (name) useCanvas.getState().updateRegion(id, { title: name });
+      useCanvas.getState().setRegionTool(false);
+      useRegionsPanel.getState().openPanel();
+    };
+    window.addEventListener('pointermove', onMove, true);
+    window.addEventListener('pointerup', onUp, true);
+    window.addEventListener('pointercancel', onUp, true);
+    return () => {
+      window.removeEventListener('pointermove', onMove, true);
+      window.removeEventListener('pointerup', onUp, true);
+      window.removeEventListener('pointercancel', onUp, true);
+    };
+  }, [regionTool, clientToWorld]);
   // Culling follows the settled view, not every pan frame: a fast pan must not
   // mount/unmount heavy PDF readers on the way to the destination.
   const [settledView, setSettledView] = useState(view);
@@ -573,11 +623,23 @@ export default function CanvasViewport() {
         style={{ backgroundSize: `${step}px ${step}px`, backgroundPosition: `${view.x}px ${view.y}px` }}
       />
       <div ref={worldRef} className="canvas-world" style={{ transform: `translate(${view.x}px, ${view.y}px) scale(${view.zoom})` }}>
+        <RegionLayer />
+        {draftRegion && (
+          <div
+            className="region-draw-preview"
+            style={{
+              transform: `translate(${draftRegion.x}px, ${draftRegion.y}px)`,
+              width: draftRegion.width,
+              height: draftRegion.height,
+            }}
+          />
+        )}
         <GroupLayer />
         <ConnectorLayer clientToWorld={clientToWorld} />
         {renderedResourceIds.map((id) => (
           <CanvasWindow key={id} id={id} />
         ))}
+        <HiddenItemsLayer />
         <AlignmentGuides />
         <ArrangePreview />
       </div>

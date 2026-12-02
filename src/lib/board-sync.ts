@@ -5,6 +5,7 @@ export interface BoardShape<R> {
   resources: R[];
   connectors: unknown[];
   groups: unknown[];
+  regions?: unknown[];
   view: unknown;
 }
 
@@ -17,6 +18,7 @@ export interface BoardSyncState<R, B extends BoardShape<R>> {
     resources: R[];
     connectors: unknown[];
     groups: unknown[];
+    regions?: unknown[];
     view: unknown;
   }>;
 }
@@ -40,6 +42,7 @@ export function boardsForSave<R, B extends BoardShape<R>>(state: BoardSyncState<
           resources: workspace.resources,
           connectors: workspace.connectors,
           groups: workspace.groups,
+          ...(workspace.regions === undefined ? {} : { regions: workspace.regions }),
           view: workspace.view,
         }
       : entry);

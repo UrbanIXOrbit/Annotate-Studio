@@ -170,7 +170,7 @@ export function dragWindows(options: DragWindowsOptions): () => void {
       const positions = cancelled
         ? {}
         : Object.fromEntries(targets.map((r) => [r.id, { x: r.x + delta.x, y: r.y + delta.y }]));
-      if (!cancelled) useCanvas.getState().placeResources(positions, { reconcile: options.reconcile });
+      if (!cancelled) useCanvas.getState().placeResources(positions, { reconcile: options.reconcile, respectRegions: true });
       for (const r of targets) {
         setLiveRect(r.id, null);
         // The store position is now authoritative; make sure the frame shows it even if nothing re-rendered.
