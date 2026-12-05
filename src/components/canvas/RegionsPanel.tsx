@@ -144,67 +144,72 @@ export default function RegionsPanel() {
               </div>
               {!isCollapsed && regions.map((region) => (
                 <div key={region.id} className="region-row">
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn-sm"
-                    onClick={() => {
-                      if (region.folded) useCanvas.getState().unfoldRegion(region.id);
-                      else useCanvas.getState().foldRegion(region.id);
-                    }}
-                    title={region.folded ? 'Expand region' : 'Fold region'}
-                    aria-label={region.folded ? `Expand ${region.title}` : `Fold ${region.title}`}
-                  >
-                    {region.folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
-                  </button>
-                  <select
-                    className="region-mode"
-                    value={region.foldMode}
-                    onChange={(event) => useCanvas.getState().updateRegion(region.id, { foldMode: event.target.value as FoldMode })}
-                    title="How this region folds: chip, smart reclaim or paper fold"
-                    aria-label={`Fold mode for ${region.title}`}
-                  >
-                    {FOLD_MODES.map((mode) => <option key={mode} value={mode}>{mode === 'chip' ? 'Chip' : mode === 'reclaim' ? 'Reclaim' : 'Paper'}</option>)}
-                  </select>
-                  <button type="button" className="region-jump" onClick={() => jump(region)} title={`Jump to ${region.title}`}>
-                    <span className="region-row-title">{region.title}</span>
+                  <div className="region-row-main">
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm"
+                      onClick={() => {
+                        if (region.folded) useCanvas.getState().unfoldRegion(region.id);
+                        else useCanvas.getState().foldRegion(region.id);
+                      }}
+                      title={region.folded ? 'Expand region' : 'Fold region'}
+                      aria-label={region.folded ? `Expand ${region.title}` : `Fold ${region.title}`}
+                    >
+                      {region.folded ? <ChevronRight size={12} /> : <ChevronDown size={12} />}
+                    </button>
+                    <button type="button" className="region-jump" onClick={() => jump(region)} title={`Jump to ${region.title}`}>
+                      <span className="region-row-title">{region.title}</span>
+                      <span className="region-row-sub">{region.category || UNCATEGORISED}{region.folded ? ' · folded' : ''}</span>
+                    </button>
                     <span className="region-row-count">{regionMembers(region, boxes).length}</span>
-                  </button>
-                  <button type="button" className="icon-btn icon-btn-sm" onClick={() => void setCategory(region)} title="Set category" aria-label={`Set category for ${region.title}`}>
-                    <MapPinned size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className={cn('icon-btn icon-btn-sm', region.contain && 'active')}
-                    onClick={() => useCanvas.getState().updateRegion(region.id, { contain: !region.contain })}
-                    title={region.contain ? 'Contain items in this region' : 'Allow items to leave this region'}
-                    aria-label={`Toggle containment for ${region.title}`}
-                  >
-                    <Crosshair size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className={cn('icon-btn icon-btn-sm', region.autoGrow && 'active')}
-                    onClick={() => useCanvas.getState().updateRegion(region.id, { autoGrow: !region.autoGrow })}
-                    title="Grow instead of clamping when an item reaches the edge"
-                    aria-label={`Toggle auto-grow for ${region.title}`}
-                  >
-                    <Expand size={12} />
-                  </button>
-                  <button type="button" className="icon-btn icon-btn-sm" onClick={() => void rename(region)} title="Rename region" aria-label={`Rename ${region.title}`}>
-                    <Pencil size={12} />
-                  </button>
-                  <button type="button" className="icon-btn icon-btn-sm" onClick={() => fitRegion(region)} title="Grow to fit its items" aria-label={`Grow ${region.title} to fit`}>
-                    <Plus size={12} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn icon-btn-sm icon-btn-danger"
-                    onClick={() => useCanvas.getState().removeRegion(region.id)}
-                    title="Remove region (items stay)"
-                    aria-label={`Remove region ${region.title}`}
-                  >
-                    <X size={12} />
-                  </button>
+                  </div>
+                  <div className="region-row-actions">
+                    <select
+                      className="region-mode"
+                      value={region.foldMode}
+                      onChange={(event) => useCanvas.getState().updateRegion(region.id, { foldMode: event.target.value as FoldMode })}
+                      title="How this region folds: chip, smart reclaim or paper fold"
+                      aria-label={`Fold mode for ${region.title}`}
+                    >
+                      {FOLD_MODES.map((mode) => <option key={mode} value={mode}>{mode === 'chip' ? 'Chip' : mode === 'reclaim' ? 'Reclaim' : 'Paper'}</option>)}
+                    </select>
+                    <button type="button" className="icon-btn icon-btn-sm" onClick={() => void setCategory(region)} title="Set category" aria-label={`Set category for ${region.title}`}>
+                      <MapPinned size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className={cn('icon-btn icon-btn-sm', region.contain && 'active')}
+                      onClick={() => useCanvas.getState().updateRegion(region.id, { contain: !region.contain })}
+                      title={region.contain ? 'Contain items in this region' : 'Allow items to leave this region'}
+                      aria-label={`Toggle containment for ${region.title}`}
+                    >
+                      <Crosshair size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className={cn('icon-btn icon-btn-sm', region.autoGrow && 'active')}
+                      onClick={() => useCanvas.getState().updateRegion(region.id, { autoGrow: !region.autoGrow })}
+                      title="Grow instead of clamping when an item reaches the edge"
+                      aria-label={`Toggle auto-grow for ${region.title}`}
+                    >
+                      <Expand size={12} />
+                    </button>
+                    <button type="button" className="icon-btn icon-btn-sm" onClick={() => void rename(region)} title="Rename region" aria-label={`Rename ${region.title}`}>
+                      <Pencil size={12} />
+                    </button>
+                    <button type="button" className="icon-btn icon-btn-sm" onClick={() => fitRegion(region)} title="Grow to fit its items" aria-label={`Grow ${region.title} to fit`}>
+                      <Plus size={12} />
+                    </button>
+                    <button
+                      type="button"
+                      className="icon-btn icon-btn-sm icon-btn-danger"
+                      onClick={() => useCanvas.getState().removeRegion(region.id)}
+                      title="Remove region (items stay)"
+                      aria-label={`Remove region ${region.title}`}
+                    >
+                      <X size={12} />
+                    </button>
+                  </div>
                 </div>
               ))}
             </section>

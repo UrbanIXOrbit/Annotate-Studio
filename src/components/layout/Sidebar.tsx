@@ -15,6 +15,7 @@ import { Layers3,
   Settings,
   Timer,
   FileStack,
+  Workflow,
 } from 'lucide-react';
 import { useApp, type ViewMode } from '@/store/app';
 import { usePomodoro } from '@/store/pomodoro';
@@ -31,6 +32,7 @@ interface NavItem {
 
 const NAV: NavItem[] = [
   { view: 'canvas', label: 'Canvas', icon: <LayoutGrid size={19} />, shortcut: shortcutFor('canvas') },
+  { view: 'boardmap', label: 'Board map', icon: <Workflow size={19} />, shortcut: shortcutFor('boardmap') },
   { view: 'library', label: 'Library', icon: <FolderOpen size={19} />, shortcut: shortcutFor('library') },
   { view: 'inbox', label: 'Inbox', icon: <Inbox size={19} />, shortcut: shortcutFor('inbox') },
   { view: 'books', label: 'Books', icon: <FileStack size={19} />, shortcut: shortcutFor('books') },

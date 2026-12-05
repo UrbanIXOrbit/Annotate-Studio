@@ -59,6 +59,7 @@ export default function GlobalSearchDialog() {
   const setQuery = useSearch((state) => state.setQuery);
   const setScope = useSearch((state) => state.setScope);
   const [active, setActive] = useState(0);
+  const [visibleCount, setVisibleCount] = useState(40);
   const listRef = useRef<HTMLDivElement>(null);
 
   // A fresh palette starts with an empty query, like other launchers.
@@ -67,11 +68,12 @@ export default function GlobalSearchDialog() {
       setQuery('');
       setScope('all');
       setActive(0);
+      setVisibleCount(40);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  useEffect(() => setActive(0), [query, scope]);
+  useEffect(() => { setActive(0); setVisibleCount(40); }, [query, scope]);
 
   useEffect(() => {
     const row = listRef.current?.querySelector('.search-hit.active');
@@ -103,7 +105,9 @@ export default function GlobalSearchDialog() {
             onKeyDown={(event) => {
               if (event.key === 'ArrowDown') {
                 event.preventDefault();
-                setActive((index) => Math.min(index + 1, hits.length - 1));
+                const next = Math.min(active + 1, hits.length - 1);
+                setActive(next);
+                setVisibleCount((count) => Math.max(count, next + 1));
               } else if (event.key === 'ArrowUp') {
                 event.preventDefault();
                 setActive((index) => Math.max(index - 1, 0));
@@ -131,7 +135,7 @@ export default function GlobalSearchDialog() {
           ) : hits.length === 0 ? (
             <p className="search-hint">{indexingNow ? 'Still reading files… try again in a moment.' : 'No matches.'}</p>
           ) : (
-            hits.map((hit, index) => {
+            hits.slice(0, visibleCount).map((hit, index) => {
               const header = hit.kind !== previousKind ? <div className="search-results-header">{KIND_META[hit.kind].label}</div> : null;
               previousKind = hit.kind;
               const location = locationOf(hit);
@@ -156,6 +160,15 @@ export default function GlobalSearchDialog() {
                 </React.Fragment>
               );
             })
+          )}
+          {!indexingNow && query.trim() !== '' && hits.length > visibleCount && (
+            <button
+              type="button"
+              className="search-show-more"
+              onClick={() => setVisibleCount((count) => Math.min(count + 40, hits.length))}
+            >
+              Show {Math.min(40, hits.length - visibleCount)} more results · {hits.length} total
+            </button>
           )}
         </div>
         {indexingNow && (

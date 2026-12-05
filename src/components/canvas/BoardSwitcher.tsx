@@ -1,12 +1,13 @@
 'use client';
 
 import React, { useMemo, useRef, useState } from 'react';
-import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, Download, History, LayoutDashboard, Pencil, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
+import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, Download, FileText, History, Image, LayoutDashboard, Pencil, Plus, RotateCcw, Trash2, Upload } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { activeWorkspace, useCanvas, type Board } from '@/store/canvas';
 import { promptDialog, confirmDialog } from '@/store/dialogs';
 import { openContextMenu } from '@/components/ui/ContextMenu';
 import { boardBacklinks, linkedBoards } from '@/lib/board-links';
+import { exportCanvasImage } from '@/lib/canvas-image-export';
 import type { BoardSnapshot, CanvasTemplate } from '@/lib/canvas-extras';
 
 const NO_BOARDS: Board[] = [];
@@ -94,6 +95,9 @@ export default function BoardSwitcher() {
       connectors: workspace.connectors,
       groups: workspace.groups,
       regions: workspace.regions,
+      presentationStops: workspace.presentationStops,
+      stacks: workspace.stacks,
+      commentThreads: workspace.commentThreads,
     };
     state.saveTemplate(template);
   };
@@ -106,7 +110,7 @@ export default function BoardSwitcher() {
     const list = state.boards[state.activeWorkspaceId] ?? [];
     const board = list.find((item) => item.id === id);
     if (!board) return;
-    state.replaceBoardContent(id, template.resources as never, template.connectors as never, template.groups as never, template.regions as never);
+    state.replaceBoardContent(id, template.resources as never, template.connectors as never, template.groups as never, template.regions as never, template.presentationStops as never, template.stacks as never, template.commentThreads as never);
     setOpen(false);
   };
 
@@ -143,6 +147,9 @@ export default function BoardSwitcher() {
         (Array.isArray(data.connectors) ? data.connectors : []) as never,
         (Array.isArray(data.groups) ? data.groups : []) as never,
         (Array.isArray(data.regions) ? data.regions : []) as never,
+        (Array.isArray(data.presentationStops) ? data.presentationStops : []) as never,
+        (Array.isArray(data.stacks) ? data.stacks : []) as never,
+        (Array.isArray(data.commentThreads) ? data.commentThreads : []) as never,
       );
     } catch (reason) {
       console.warn('Could not import canvas', reason);
@@ -263,6 +270,18 @@ export default function BoardSwitcher() {
           >
             <span className="menu-item-icon"><RotateCcw size={13} /></span>
             <span className="menu-item-label">Restore deleted…</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => { setOpen(false); void exportCanvasImage('pdf'); }}>
+            <span className="menu-item-icon"><FileText size={13} /></span>
+            <span className="menu-item-label">Export canvas (PDF)</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => { setOpen(false); void exportCanvasImage('png'); }}>
+            <span className="menu-item-icon"><Image size={13} /></span>
+            <span className="menu-item-label">Export canvas (PNG image)</span>
+          </button>
+          <button type="button" className="menu-item" onClick={() => { setOpen(false); void exportCanvasImage('svg'); }}>
+            <span className="menu-item-icon"><Image size={13} /></span>
+            <span className="menu-item-label">Export canvas (SVG image)</span>
           </button>
           <button type="button" className="menu-item" onClick={() => void exportBoard()}>
             <span className="menu-item-icon"><Download size={13} /></span>

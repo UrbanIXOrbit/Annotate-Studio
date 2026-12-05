@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { ArrowLeftRight, ArrowRight, GitBranch, Trash2, Type, X } from 'lucide-react';
-import { activeWorkspace, hiddenResourceIds, useActiveWorkspace, useCanvas, type Resource } from '@/store/canvas';
+import { activeWorkspace, hiddenResourceIds, useCanvas, type Resource } from '@/store/canvas';
 import { useConnectUi } from '@/store/connect';
 import { useFocus } from '@/store/focus';
 import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
@@ -92,30 +93,47 @@ interface Props {
 }
 
 export default function ConnectorLayer({ clientToWorld }: Props) {
-  const workspace = useActiveWorkspace();
+  // Pan changes view.x/y but not these values, so subscribing to primitives
+  // keeps the whole connector layer out of every pan frame.
+  const parts = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return {
+      resources: workspace.resources,
+      connectors: workspace.connectors,
+      groups: workspace.groups,
+      stacks: workspace.stacks,
+      regions: workspace.regions,
+      zoom: workspace.view.zoom,
+    };
+  }));
   const selectedId = useCanvas((state) => state.selectedId);
   const selectedConnectorId = useCanvas((state) => state.selectedConnectorId);
   const hoverId = useConnectUi((state) => state.hoverId);
   const drag = useConnectUi((state) => state.drag);
-  useLiveRectVersion();
-
-  const zoom = workspace.view.zoom;
-  const tuckedAway = hiddenResourceIds(workspace);
-  const visible = workspace.resources.filter((r) => !r.minimized && !tuckedAway.has(r.id));
-  if (visible.some((r) => r.maximized)) return null;
-
-  const boxes = new Map<string, Box>(visible.map((r) => [r.id, boxOf(r)]));
   const filter = useCanvas((state) => state.filter);
   const kindFilter = useCanvas((state) => state.connectorKindFilter);
   const focusedId = useFocus((state) => state.focusedId);
+  const [keyboardStart, setKeyboardStart] = useState<{ fromId: string; fromSide: Side } | null>(null);
+  const liveVersion = useLiveRectVersion();
+
+  const hidden = useMemo(
+    () => hiddenResourceIds(activeWorkspace(useCanvas.getState())),
+    [parts.resources, parts.connectors, parts.groups, parts.stacks, parts.regions],
+  );
+  const visible = useMemo(
+    () => parts.resources.filter((resource) => !resource.minimized && !hidden.has(resource.id)),
+    [parts.resources, hidden],
+  );
+  const boxes = useMemo(() => new Map<string, Box>(visible.map((resource) => [resource.id, boxOf(resource)])), [visible, liveVersion]);
   const dimmedIds = useMemo(() => {
     if (!isFilterActive(filter)) return new Set<string>();
     return new Set(visible.filter((resource) => !resource.maximized && resource.id !== focusedId && !matchesFilter(resource, filter)).map((resource) => resource.id));
   }, [visible, filter, focusedId]);
+  const zoom = parts.zoom;
   const arrowSize = Math.min(34, Math.max(9, 11 / zoom));
   const handleSize = Math.min(40, Math.max(12, 14 / zoom));
   const uiScale = Math.min(3, 1 / zoom);
-  const [keyboardStart, setKeyboardStart] = useState<{ fromId: string; fromSide: Side } | null>(null);
+  if (visible.some((resource) => resource.maximized)) return null;
 
   const startConnect = (event: React.PointerEvent, fromId: string, fromSide: Side) => {
     if (event.button !== 0) return;
@@ -213,13 +231,13 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
   const handleOwnerId = drag?.fromId ?? hoverId ?? selectedId;
   const handleOwner = handleOwnerId ? visible.find((r) => r.id === handleOwnerId) : undefined;
 
-  const rendered = workspace.connectors.flatMap((connector) => {
+  const rendered = useMemo(() => parts.connectors.flatMap((connector) => {
     const a = boxes.get(connector.from);
     const b = boxes.get(connector.to);
     if (!a || !b) return [];
     const geometry = connectorGeometry(anchorPoint(a, connector.fromSide), connector.fromSide, anchorPoint(b, connector.toSide), connector.toSide, arrowSize, connector.arrow);
     return [{ connector, geometry }];
-  });
+  }), [parts.connectors, boxes, arrowSize]);
 
   const selected = rendered.find((entry) => entry.connector.id === selectedConnectorId);
 
@@ -238,7 +256,7 @@ export default function ConnectorLayer({ clientToWorld }: Props) {
     }
   }
 
-  const nameOf = (id: string) => workspace.resources.find((resource) => resource.id === id)?.title ?? id;
+  const nameOf = (id: string) => parts.resources.find((resource) => resource.id === id)?.title ?? id;
 
   return (
     <>

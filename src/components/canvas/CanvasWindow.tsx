@@ -2,6 +2,10 @@
 
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react';
 import BoardLinkWindow from './BoardLinkWindow';
+import CommentWindow from './CommentWindow';
+import { useSmartArrange } from '@/store/smart-arrange';
+import { useReadingLink } from '@/store/reading-link';
+import { useReadingLinkDialog } from '@/store/reading-link-dialog';
 import {
   BookOpen,
   Copy,
@@ -9,9 +13,12 @@ import {
   Film,
   Headphones,
   EyeOff,
+  Link2,
   Image as ImageIcon,
   Lock,
   Maximize2,
+  Unlink2,
+  MessageSquare,
   Mic,
   Minimize2,
   Minus,
@@ -24,7 +31,7 @@ import {
   StickyNote,
   X,
 } from 'lucide-react';
-import { ArrowUpRight, Download, Maximize, Network, Palette, Plus, Trash2 } from 'lucide-react';
+import { ArrowUpRight, Download, Layers3, Maximize, Network, Palette, Plus, Trash2 } from 'lucide-react';
 import {
   activeWorkspace,
   hiddenResourceIds,
@@ -77,6 +84,7 @@ const TYPE_ICONS = {
   article: <Newspaper size={14} />,
   recorder: <Mic size={14} />,
   board: <Network size={14} />,
+  comment: <MessageSquare size={14} />,
 };
 
 function currentZoom(): number {
@@ -97,6 +105,7 @@ const WindowBody = memo(function WindowBody({
   selected: boolean;
 }) {
   if (type === 'board') return <BoardLinkWindow id={id} />;
+  if (type === 'comment') return <CommentWindow id={id} />;
   if (type === 'card') return <CardWindow id={id} />;
   if (type === 'audiobook') return <AudiobookWindow resourceId={id} />;
   if (type === 'video') return <VideoWindow resourceId={id} />;
@@ -125,6 +134,9 @@ function CanvasWindow({ id }: { id: string }) {
 const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resource: Resource }) {
   const selected = useCanvas((state) => state.selectedId === resource.id);
   const inSelection = useCanvas((state) => state.selectedIds.length > 1 && state.selectedIds.includes(resource.id));
+  const searchMatch = useCanvas((state) => state.canvasSearchMatches.includes(resource.id));
+  const viewZoom = useCanvas((state) => activeWorkspace(state).view.zoom);
+  const linkPaused = useReadingLink((state) => state.isPaused(resource.id));
   const maximizedView = useCanvas((state) => (resource.maximized ? activeWorkspace(state).view : null));
   const maximizedViewport = useCanvas((state) => (resource.maximized ? state.viewport : null));
   const frameRef = useRef<HTMLDivElement>(null);
@@ -495,6 +507,27 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       { label: 'Minimize', icon: <Minus size={13} />, onSelect: () => canvas.toggleMinimize(resource.id) },
     );
     items.push({ label: 'Zoom to window', icon: <ScanSearch size={13} />, onSelect: () => canvas.fitToContent([resource.id]) });
+    if (activeWorkspace(canvas).connectors.some((connector) => connector.from === resource.id || connector.to === resource.id)) {
+      items.push({
+        label: 'Smart arrange linked cluster…',
+        icon: <Layers3 size={13} />,
+        onSelect: () => useSmartArrange.getState().openDialog(resource.id),
+      });
+    }
+    if (resource.type === 'pdf' || resource.type === 'book') {
+      items.push({
+        label: 'Link scroll…',
+        icon: <Link2 size={13} />,
+        onSelect: () => useReadingLinkDialog.getState().openDialog(resource.id),
+      });
+      if (useReadingLink.getState().partner(resource.id)) {
+        items.push({
+          label: 'Unlink scroll',
+          icon: <Unlink2 size={13} />,
+          onSelect: () => useReadingLink.getState().unlink(resource.id),
+        });
+      }
+    }
     if (resource.filePath) {
       items.push({
         label: 'Copy file path',
@@ -629,6 +662,9 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         `cw-${resource.type}`,
         selected && 'cw-selected',
         inSelection && 'cw-multi',
+        searchMatch && 'cw-search-match',
+        !resource.maximized && resource.width * viewZoom < 140 && resource.height * viewZoom < 90 && 'cw-compact',
+        linkPaused && 'cw-link-paused',
         resource.maximized && 'cw-maximized',
         focused && 'cw-focused',
         resource.mindmap && 'cw-mindmap',
@@ -690,6 +726,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         <div className="cw-actions" data-no-drag>
           {resource.lockedByUser && <span className="cw-flag-icon" title="Locked — position fixed"><Lock size={12} /></span>}
           {resource.pinned && <span className="cw-flag-icon cw-flag-pin" title="Pinned — always on top"><Pin size={12} /></span>}
+          {linkPaused && <span className="cw-flag-icon" title="Scroll link paused at the end"><Link2 size={12} /></span>}
           {resource.mindmap && (
             <button
               type="button"

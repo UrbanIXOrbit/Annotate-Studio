@@ -6,6 +6,9 @@ export interface BoardShape<R> {
   connectors: unknown[];
   groups: unknown[];
   regions?: unknown[];
+  presentationStops?: unknown[];
+  stacks?: unknown[];
+  commentThreads?: unknown[];
   view: unknown;
 }
 
@@ -19,6 +22,9 @@ export interface BoardSyncState<R, B extends BoardShape<R>> {
     connectors: unknown[];
     groups: unknown[];
     regions?: unknown[];
+    presentationStops?: unknown[];
+    stacks?: unknown[];
+    commentThreads?: unknown[];
     view: unknown;
   }>;
 }
@@ -43,6 +49,9 @@ export function boardsForSave<R, B extends BoardShape<R>>(state: BoardSyncState<
           connectors: workspace.connectors,
           groups: workspace.groups,
           ...(workspace.regions === undefined ? {} : { regions: workspace.regions }),
+          ...(workspace.presentationStops === undefined ? {} : { presentationStops: workspace.presentationStops }),
+          ...(workspace.stacks === undefined ? {} : { stacks: workspace.stacks }),
+          ...(workspace.commentThreads === undefined ? {} : { commentThreads: workspace.commentThreads }),
           view: workspace.view,
         }
       : entry);

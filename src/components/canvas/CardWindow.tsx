@@ -9,8 +9,33 @@ import { openCardSource } from '@/lib/card-actions';
 import { formatMediaTime, openMediaMoment } from '@/lib/media-capture';
 import { toggleBranch } from '@/lib/mindmap-actions';
 import { descendants } from '@/lib/mindmap';
+import type { Connector } from '@/lib/connectors';
 import { cn } from '@/lib/utils';
 import CardImage from './CardImage';
+
+/** Descendant sets are expensive; share one computation per connector array identity. */
+let descendantCache: { edges: readonly Connector[]; byId: Map<string, string[]> } | null = null;
+function descendantsFor(edges: readonly Connector[]): Map<string, string[]> {
+  if (descendantCache?.edges === edges) return descendantCache.byId;
+  const graph = edges.map((connector) => ({
+    from: connector.from, to: connector.to,
+    fromSide: connector.fromSide, toSide: connector.toSide,
+  }));
+  const byId = new Map<string, string[]>();
+  const seen = new Set<string>();
+  for (const node of graph) {
+    if (!seen.has(node.from)) {
+      seen.add(node.from);
+      byId.set(node.from, descendants(graph, node.from));
+    }
+    if (!seen.has(node.to)) {
+      seen.add(node.to);
+      byId.set(node.to, descendants(graph, node.to));
+    }
+  }
+  descendantCache = { edges, byId };
+  return byId;
+}
 
 function useConceptLinkCount(card: Resource | undefined): number {
   // Subscribe so the chip refreshes when concepts are re-indexed.
@@ -31,15 +56,7 @@ function CardWindow({ id }: { id: string }) {
     const edges = activeWorkspace(state).connectors;
     return edges.reduce((count, connector) => count + (connector.from === id ? 1 : 0), 0);
   });
-  const hiddenCount = useCanvas((state) => {
-    const edges = activeWorkspace(state).connectors.map((connector) => ({
-      from: connector.from,
-      to: connector.to,
-      fromSide: connector.fromSide,
-      toSide: connector.toSide,
-    }));
-    return descendants(edges, id).length;
-  });
+  const hiddenCount = useCanvas((state) => descendantsFor(activeWorkspace(state).connectors).get(id)?.length ?? 0);
   // Keep the draft local so each editing session becomes one undo step instead
   // of a patch per keystroke (which record=false would leave out of history).
   const [note, setNote] = useState(card?.note ?? '');

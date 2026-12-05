@@ -10,6 +10,19 @@ import { useMediaSeek } from '@/store/media-seek';
 function AudiobookWindow({ resourceId }: { resourceId: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === resourceId));
   const audioHostRef = useRef<HTMLDivElement>(null);
+
+  // Readium inserts its own <audio>; pause it when the window leaves the view.
+  useEffect(() => {
+    const host = audioHostRef.current;
+    if (!host || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries.some((entry) => entry.isIntersecting)) return;
+      const media = host.querySelector('audio, video') as HTMLMediaElement | null;
+      if (media && !media.paused) media.pause();
+    }, { threshold: 0.01 });
+    observer.observe(host);
+    return () => observer.disconnect();
+  }, []);
   const navigatorRef = useRef<any>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);

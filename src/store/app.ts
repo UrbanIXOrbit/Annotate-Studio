@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ViewMode = 'canvas' | 'library' | 'inbox' | 'annotations' | 'cards' | 'flashcards' | 'exams' | 'pomodoro' | 'motivation' | 'settings' | 'books';
+export type ViewMode = 'canvas' | 'boardmap' | 'library' | 'inbox' | 'annotations' | 'cards' | 'flashcards' | 'exams' | 'pomodoro' | 'motivation' | 'settings' | 'books';
 
 export type ChatRequest =
   | { kind: 'draft'; text: string }

@@ -22,6 +22,17 @@ function VideoWindow({ resourceId }: { resourceId: string }) {
   const [selectedPlayerId, setSelectedPlayerId] = useState('system-default');
   const [loadingPlayers, setLoadingPlayers] = useState(false);
   const videoRef = useRef<HTMLVideoElement>(null);
+
+  // A video that has scrolled off the visible canvas keeps playing otherwise.
+  useEffect(() => {
+    const element = videoRef.current;
+    if (!element || typeof IntersectionObserver === 'undefined') return;
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting) && !element.paused) element.pause();
+    }, { threshold: 0.01 });
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, []);
   const seekPath = useMediaSeek((state) => state.path);
   const seekSeconds = useMediaSeek((state) => state.seconds);
   const seekRevision = useMediaSeek((state) => state.revision);

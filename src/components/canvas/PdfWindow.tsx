@@ -74,6 +74,7 @@ import { useLibrary } from '@/store/library';
 import { useAnnotations } from '@/store/annotations';
 import { toast, useToasts } from '@/store/toast';
 import { usePdfNav } from '@/lib/pdf-nav';
+import { useReadingLink } from '@/store/reading-link';
 import NoteClipPicker from './NoteClipPicker';
 import { clipToNewNote, clipToNote } from '@/lib/note-clip-actions';
 import { useSettings } from '@/store/settings';
@@ -633,7 +634,12 @@ function PdfWorkspace({
   const [pageInput, setPageInput] = useState('');
 
   const baseDpr = typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1;
-  const dpr = maximized ? baseDpr : Math.min(4, Math.round(baseDpr * Math.max(1, canvasZoom) * 2) / 2);
+  // Pages are rasterised to device pixels, so rendering a 0.1x card at full DPR
+  // wastes memory and CPU. Follow canvas zoom down to a readable floor; layerScale
+  // still handles the actual on-screen size, so geometry and annotations are unchanged.
+  const dpr = maximized
+    ? baseDpr
+    : Math.min(4, Math.max(0.75, Math.round(baseDpr * Math.max(0.5, canvasZoom) * 2) / 2));
 
   const selectedUids = useMemo(() => annotationState?.selectedUids ?? [], [annotationState?.selectedUids]);
   const layerZoom = maximized ? 1 : canvasZoom;
@@ -1340,7 +1346,9 @@ function PdfWorkspace({
 
   // Honour "go to source" requests from highlight cards once the document is laid out.
   useEffect(() => {
-    if (!pendingJump || !scroll || totalPages === 0) return;
+    // Scroll-link messages carry a fraction and are handled by the effect below;
+    // the page-jump handler must not consume their nonce first.
+    if (!pendingJump || pendingJump.fraction !== undefined || !scroll || totalPages === 0) return;
     const timer = window.setTimeout(() => {
       scroll.scrollToPage({
         pageNumber: Math.min(Math.max(1, pendingJump.page), totalPages),
@@ -1351,10 +1359,27 @@ function PdfWorkspace({
     return () => window.clearTimeout(timer);
   }, [pendingJump, scroll, totalPages, path, reducedMotion]);
 
+  // Side-by-side reading: follow a linked window's reading fraction.
+  useEffect(() => {
+    if (pendingJump?.fraction === undefined) return;
+    const fraction = pendingJump.fraction;
+    const nonce = pendingJump.nonce;
+    const timer = window.setTimeout(() => {
+      const scroller = viewportRef.current?.querySelector<HTMLElement>('.pdf-viewport-inner');
+      if (!scroller || scroller.scrollHeight <= scroller.clientHeight) return;
+      remoteScrollRef.current = true;
+      scroller.scrollTop = fraction * (scroller.scrollHeight - scroller.clientHeight);
+      usePdfNav.getState().clear(path, nonce);
+      window.setTimeout(() => { remoteScrollRef.current = false; }, 300);
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [pendingJump, path]);
+
   // The scroll/zoom helpers get a new identity on every render, so the effects below read them through
   // refs and depend only on "is the viewer ready". Otherwise each render would cancel the work in progress.
   const scrollRef = useRef(scroll);
   const zoomRef = useRef(zoom);
+  const remoteScrollRef = useRef(false);
   scrollRef.current = scroll;
   zoomRef.current = zoom;
   // The viewer reports a placeholder page count of 1 while the document is still loading, so use the
@@ -1437,6 +1462,22 @@ function PdfWorkspace({
       if (!trackRef.current) return;
       const position = positionFromVisibility(metrics.pageVisibilityMetrics);
       if (!position) return;
+      if (!remoteScrollRef.current) {
+        const partnerId = useReadingLink.getState().partner(resourceId);
+        const partner = partnerId ? activeWorkspace(useCanvas.getState()).resources.find((item) => item.id === partnerId) : undefined;
+        const scroller = viewportRef.current?.querySelector<HTMLElement>('.pdf-viewport-inner');
+        if (partner?.filePath && scroller && scroller.scrollHeight > scroller.clientHeight) {
+          const fraction = scroller.scrollTop / (scroller.scrollHeight - scroller.clientHeight);
+          const link = useReadingLink.getState();
+          if (fraction >= 0.999) {
+            // This reader has finished: release the partner so it can keep going.
+            link.setPaused(resourceId, true);
+          } else {
+            if (link.isPaused(resourceId)) link.setPaused(resourceId, false);
+            usePdfNav.getState().request(partner.filePath, 1, undefined, fraction);
+          }
+        }
+      }
       let level: unknown;
       try {
         level = zoomRef.current?.getState().zoomLevel;

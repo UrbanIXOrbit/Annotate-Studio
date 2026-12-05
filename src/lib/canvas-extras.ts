@@ -20,6 +20,9 @@ export interface BoardTemplate {
   connectors: unknown[];
   groups: unknown[];
   regions: unknown[];
+  presentationStops: unknown[];
+  stacks: unknown[];
+  commentThreads: unknown[];
 }
 
 export type CanvasTemplate = CardTemplate | BoardTemplate;
@@ -34,6 +37,9 @@ export interface BoardSnapshot {
   connectors: unknown[];
   groups: unknown[];
   regions: unknown[];
+  presentationStops: unknown[];
+  stacks: unknown[];
+  commentThreads: unknown[];
 }
 
 export interface TrashEntry {
@@ -59,7 +65,7 @@ export function sanitizeTemplates(raw: unknown): CanvasTemplate[] {
     if (data.kind === 'board') {
       return [{
         id, kind: 'board', name: name.slice(0, 80),
-        resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions),
+        resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions), presentationStops: list(data.presentationStops), stacks: list(data.stacks), commentThreads: list(data.commentThreads),
       }];
     }
     return [{
@@ -84,7 +90,7 @@ export function sanitizeSnapshots(raw: unknown): BoardSnapshot[] {
       boardId: text(data.boardId),
       name: text(data.name).slice(0, 80),
       at: typeof data.at === 'number' && Number.isFinite(data.at) ? data.at : Date.now(),
-      resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions),
+      resources: list(data.resources), connectors: list(data.connectors), groups: list(data.groups), regions: list(data.regions), presentationStops: list(data.presentationStops), stacks: list(data.stacks), commentThreads: list(data.commentThreads),
     }];
   });
 }

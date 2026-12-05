@@ -78,3 +78,10 @@ test('results are capped and sorted by score', () => {
 test('empty query matches nothing', () => {
   assert.deepEqual(searchDocs([doc({ text: 'anything' })], '   '), []);
 });
+
+
+test('searchDocs can return every match beyond the default limit', () => {
+  const many = Array.from({ length: 60 }, (_, index) => doc({ title: `Note ${index}`, text: 'shared phrase' }));
+  assert.equal(searchDocs(many, 'shared').length, 40);
+  assert.equal(searchDocs(many, 'shared', Number.POSITIVE_INFINITY).length, 60);
+});

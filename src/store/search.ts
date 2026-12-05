@@ -54,9 +54,9 @@ function withLower(doc: SearchDoc): SearchDoc {
 }
 
 /** Canvas windows that carry their own text (cards, web articles). */
-function resourceDocs(): SearchDoc[] {
+function resourceDocs(workspaceId?: string): SearchDoc[] {
   const { workspaces } = useCanvas.getState();
-  return workspaces.flatMap((workspace) =>
+  return workspaces.filter((workspace) => !workspaceId || workspace.id === workspaceId).flatMap((workspace) =>
     workspace.resources.flatMap((resource): SearchDoc[] => {
       if (resource.type === 'card') {
         const source = resource.source;
@@ -101,10 +101,10 @@ function resourceDocs(): SearchDoc[] {
 }
 
 /** Annotation quotes with page/CFI locations, from the Annotations store's scans. */
-function quoteDocs(): SearchDoc[] {
+function quoteDocs(paths?: ReadonlySet<string>): SearchDoc[] {
   const { books } = useAnnotations.getState();
   return Object.entries(books).flatMap(([path, state]) => {
-    if (state.status !== 'done' || !state.data) return [];
+    if (state.status !== 'done' || !state.data || (paths && !paths.has(path))) return [];
     return state.data.entries.map((entry) => ({
       // Keep the real file path: the synthetic `#quote-…` suffix made every
       // jump fail the library lookup. The locator already carries the spot.
@@ -119,10 +119,11 @@ function quoteDocs(): SearchDoc[] {
 }
 
 /** Cached file documents, with live note buffers taking precedence. */
-function fileDocs(): SearchDoc[] {
+function fileDocs(paths?: ReadonlySet<string>): SearchDoc[] {
   const buffers = useNotes.getState().buffers;
   const docs: SearchDoc[] = [];
   for (const [path, entry] of cache) {
+    if (paths && !paths.has(path)) continue;
     const buffer = buffers[path];
     const text = buffer && buffer.status === 'ready' ? buffer.content : entry.doc.text;
     docs.push(text === entry.doc.text ? entry.doc : withLower({ ...entry.doc, text }));
@@ -134,7 +135,7 @@ function computeHits() {
   const { query, scope } = useSearch.getState();
   const docs = [...resourceDocs().map(withLower), ...fileDocs(), ...quoteDocs().map(withLower)];
   const filtered = scope === 'all' ? docs : docs.filter((doc) => doc.kind === scope);
-  useSearch.setState({ hits: searchDocs(filtered, query) });
+  useSearch.setState({ hits: searchDocs(filtered, query, Number.POSITIVE_INFINITY) });
 }
 
 /** Kick off the annotations scan so quote hits carry page/CFI locations. */
@@ -322,4 +323,23 @@ export function openSearchHit(hit: SearchHit): boolean {
     return true;
   }
   return false;
+}
+
+
+/** Ensure the file-text index has been built (desktop only; safe to call repeatedly). */
+export function ensureSearchIndex(): void { ensureIndex(); }
+
+/**
+ * Searchable documents for the resources currently on one board: their own
+ * text, cached extracted file text, and annotations for those files.
+ */
+export function canvasSearchDocs(workspaceId: string): SearchDoc[] {
+  const workspace = useCanvas.getState().workspaces.find((item) => item.id === workspaceId);
+  if (!workspace) return [];
+  const paths = new Set(workspace.resources.map((resource) => resource.filePath).filter((path): path is string => !!path));
+  return [
+    ...resourceDocs(workspaceId).map(withLower),
+    ...fileDocs(paths),
+    ...quoteDocs(paths).map(withLower),
+  ];
 }

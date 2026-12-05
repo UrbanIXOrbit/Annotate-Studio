@@ -39,6 +39,20 @@ export function connectorKindMeta(kind: unknown): ConnectorKindMeta {
   return CONNECTOR_KINDS.find((entry) => entry.id === kind) ?? NEUTRAL_KIND;
 }
 
+const CONNECTOR_COLORS: Partial<Record<ConnectorKind, string>> = {
+  supports: '#16a34a',
+  contradicts: '#dc2626',
+  derives: '#2563eb',
+  cites: '#7c3aed',
+  sequence: '#d97706',
+  related: '#64748b',
+};
+
+/** Line colour for a relationship kind; neutral links stay slate. */
+export function connectorColor(kind?: ConnectorKind): string {
+  return (kind && CONNECTOR_COLORS[kind]) || '#94a3b8';
+}
+
 export function isConnectorKind(value: unknown): value is ConnectorKind {
   return typeof value === 'string' && CONNECTOR_KINDS.some((entry) => entry.id === value);
 }

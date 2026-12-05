@@ -14,9 +14,11 @@ import {
   LayoutDashboard,
   ListChecks,
   ListTree,
+  Layers3,
   Lock,
   MapPinned,
   Maximize,
+  MessageSquare,
   Network,
   Mic,
   Minus,
@@ -26,6 +28,7 @@ import {
   Plus,
   Redo2,
   Rows3,
+  Search,
   Sparkles,
   Table2,
   Undo2,
@@ -34,10 +37,14 @@ import {
 import CanvasViewport from './CanvasViewport';
 import BoardTable from './BoardTable';
 import CanvasFilterBar from './CanvasFilterBar';
+import CanvasSearchBar from './CanvasSearchBar';
 import ConnectorLegendPanel from './ConnectorLegendPanel';
 import MindmapOutlinePanel from './MindmapOutlinePanel';
 import SectionPanel from './SectionPanel';
 import RegionsPanel from './RegionsPanel';
+import PresentationPanel from './PresentationPanel';
+import PresentationOverlay from './PresentationOverlay';
+import CommentToolsPanel from './CommentToolsPanel';
 import BoardSwitcher from './BoardSwitcher';
 import ActivityPanel from './ActivityPanel';
 import Popover from '@/components/ui/Popover';
@@ -63,6 +70,7 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const canvas = useCanvas.getState;
+  const selectedIds = useCanvas((state) => state.selectedIds);
   const atPointer = useSettings((state) => state.newItemAtPointer);
   const sectionsOpen = useSectionsPanel((state) => state.open);
   const toggleSections = useSectionsPanel((state) => state.toggle);
@@ -100,6 +108,12 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
               { label: 'Grid', icon: <Grid2x2 size={13} />, disabled: !hasWindows, onSelect: () => canvas().arrange('grid') },
               'separator',
               { label: 'Tidy up', icon: <Sparkles size={13} />, disabled: !hasWindows, onSelect: () => tidyWorkspace() },
+              {
+                label: 'Stack selection',
+                icon: <Layers3 size={13} />,
+                disabled: selectedIds.length < 2,
+                onSelect: () => canvas().createStack(selectedIds),
+              },
               {
                 label: 'Cluster linked cards',
                 icon: <Network size={13} />,
@@ -153,10 +167,12 @@ function CanvasToolbar() {
   const sectionsOpen = useSectionsPanel((state) => state.open);
   const toggleSections = useSectionsPanel((state) => state.toggle);
   const regionsOpen = useRegionsPanel((state) => state.open);
+  const selectedIds = useCanvas((state) => state.selectedIds);
   const toggleRegions = useRegionsPanel((state) => state.toggle);
   const filterOpen = useCanvas((state) => state.filterOpen);
   const filterActive = useCanvas((state) => state.filter.query.trim() !== '' || state.filter.tags.length > 0 || state.filter.statuses.length > 0 || state.filter.types.length > 0);
   const boardView = useCanvas((state) => state.boardView);
+  const canvasSearchOpen = useCanvas((state) => state.canvasSearchOpen);
   const focused = useFocus((state) => state.focusedId !== null);
   const zoom = workspace.view.zoom;
   const frozen = locked || workspace.resources.some((r) => r.maximized);
@@ -240,6 +256,7 @@ function CanvasToolbar() {
       </button>
       <ActivityPanel asToolbarButton />
       <div className="toolbar-divider" />
+      <PresentationPanel />
       <button
         type="button"
         className={cn('toolbar-btn', sectionsOpen && 'toolbar-btn-active')}
@@ -261,6 +278,18 @@ function CanvasToolbar() {
       >
         <MapPinned size={14} />
         <span className="toolbar-label">Regions</span>
+      </button>
+      <CommentToolsPanel />
+      <button
+        type="button"
+        className={cn('toolbar-btn', canvasSearchOpen && 'toolbar-btn-active')}
+        onClick={() => canvas().setCanvasSearchOpen(!canvasSearchOpen)}
+        title="Search text inside this canvas's documents"
+        aria-label="Search this canvas"
+        aria-pressed={canvasSearchOpen}
+      >
+        <Search size={14} />
+        <span className="toolbar-label">Search</span>
       </button>
       <button
         type="button"
@@ -324,12 +353,14 @@ export default function CanvasZone() {
     <div className="canvas-zone">
       <CanvasToolbar />
       <CanvasFilterBar />
+      <CanvasSearchBar />
       {boardView === 'table' ? <BoardTable /> : (
         <>
           <CanvasViewport />
           <MindmapOutlinePanel />
           <SectionPanel />
           <RegionsPanel />
+          <PresentationOverlay />
         </>
       )}
     </div>

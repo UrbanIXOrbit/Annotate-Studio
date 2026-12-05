@@ -12,6 +12,7 @@ import { axisInterval, crossAxisCenter, itemsNearAxis } from '@/lib/ruler-scope'
 import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
 import { useFocus } from '@/store/focus';
 import { regionColor, regionDisplayRect } from '@/lib/regions';
+import { stackChip } from '@/lib/stacks';
 
 const WIDTH = 196;
 const HEIGHT = 128;
@@ -54,13 +55,11 @@ function clampTransform(t: MapTransform, width: number, height: number): MapTran
   };
 }
 
-export default function Minimap() {
+function MinimapExpanded() {
   const workspace = useActiveWorkspace();
   const viewport = useCanvas((state) => state.viewport);
   const selectedId = useCanvas((state) => state.selectedId);
   const selectedConnectorId = useCanvas((state) => state.selectedConnectorId);
-  // Collapsed state lives in the canvas store so the M shortcut can toggle it
-  const collapsed = useCanvas((state) => state.minimapCollapsed);
   const activeBoardId = useCanvas((state) => state.activeBoardId);
   const surfaceRef = useRef<HTMLDivElement | null>(null);
   const [surfaceEl, setSurfaceEl] = useState<HTMLDivElement | null>(null);
@@ -97,6 +96,14 @@ export default function Minimap() {
   }, [workspace]);
   const view = workspace.view;
   const viewRect = visibleWorldRect(view, viewport);
+  // Ruler bounds/bands only need a settled view: recomputing them on every pan
+  // frame was the expensive part of keeping the minimap open.
+  const [settledView, setSettledView] = useState(view);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettledView(view), 200);
+    return () => window.clearTimeout(timer);
+  }, [view]);
+  const rulerViewRect = visibleWorldRect(settledView, viewport);
   const liveBox = (resource: Resource) => getLiveRect(resource.id) ?? resource;
   const boxes = useMemo(() => visible.map((resource) => ({ ...liveBox(resource), id: resource.id })), [visible, liveVersion]);
   const filter = useCanvas((state) => state.filter);
@@ -308,10 +315,10 @@ export default function Minimap() {
       const interval = axisInterval(xScopeBoxes, 'x', 60);
       if (interval) return { x: interval.start, width: interval.size };
     }
-    const minX = Math.min(...boxes.map((box) => box.x), viewRect.x) - 60;
-    const maxX = Math.max(...boxes.map((box) => box.x + box.width), viewRect.x + viewRect.width) + 60;
+    const minX = Math.min(...boxes.map((box) => box.x), rulerViewRect.x) - 60;
+    const maxX = Math.max(...boxes.map((box) => box.x + box.width), rulerViewRect.x + rulerViewRect.width) + 60;
     return { x: minX, width: Math.max(120, maxX - minX) };
-  }, [boxes, filterOn, scopedByY, xScopeBoxes, viewRect.x, viewRect.width]);
+  }, [boxes, filterOn, scopedByY, xScopeBoxes, rulerViewRect.x, rulerViewRect.width]);
 
   const ruler = useMemo(() => {
     const span = Math.max(1, rulerBounds.width);
@@ -373,8 +380,8 @@ export default function Minimap() {
       minorPath: minorPath.join(''),
       majorLabels,
       marks,
-      bandLeft: clamp(toLeft(viewRect.x), 0, width),
-      bandWidth: clamp(toLeft(viewRect.x + viewRect.width) - toLeft(viewRect.x), 2, width),
+      bandLeft: clamp(toLeft(rulerViewRect.x), 0, width),
+      bandWidth: clamp(toLeft(rulerViewRect.x + rulerViewRect.width) - toLeft(rulerViewRect.x), 2, width),
     };
   }, [rulerBounds, visible, width, liveVersion]);
 
@@ -388,10 +395,10 @@ export default function Minimap() {
       const interval = axisInterval(yScopeBoxes, 'y', 60);
       if (interval) return { y: interval.start, height: interval.size };
     }
-    const minY = Math.min(...boxes.map((box) => box.y), viewRect.y) - 60;
-    const maxY = Math.max(...boxes.map((box) => box.y + box.height), viewRect.y + viewRect.height) + 60;
+    const minY = Math.min(...boxes.map((box) => box.y), rulerViewRect.y) - 60;
+    const maxY = Math.max(...boxes.map((box) => box.y + box.height), rulerViewRect.y + rulerViewRect.height) + 60;
     return { y: minY, height: Math.max(120, maxY - minY) };
-  }, [boxes, filterOn, scopedByX, yScopeBoxes, viewRect.y, viewRect.height]);
+  }, [boxes, filterOn, scopedByX, yScopeBoxes, rulerViewRect.y, rulerViewRect.height]);
 
   const yRuler = useMemo(() => {
     const span = Math.max(1, rulerBoundsY.height);
@@ -444,10 +451,10 @@ export default function Minimap() {
       majorPath: majorPath.join(''),
       minorPath: minorPath.join(''),
       marks,
-      bandTop: clamp(toTop(viewRect.y), 0, height),
-      bandHeight: clamp(toTop(viewRect.y + viewRect.height) - toTop(viewRect.y), 2, height),
+      bandTop: clamp(toTop(rulerViewRect.y), 0, height),
+      bandHeight: clamp(toTop(rulerViewRect.y + rulerViewRect.height) - toTop(rulerViewRect.y), 2, height),
     };
-  }, [rulerBoundsY, visible, height, liveVersion, viewRect.y, viewRect.height]);
+  }, [rulerBoundsY, visible, height, liveVersion, rulerViewRect.y, rulerViewRect.height]);
 
   const applyFocus = (focusX: number, focusY: number) => {
     useCanvas.getState().setView({
@@ -543,14 +550,6 @@ export default function Minimap() {
   };
 
   if (visible.length === 0) return null;
-
-  if (collapsed) {
-    return (
-      <button type="button" data-canvas-ui className="minimap-toggle" onClick={() => useCanvas.getState().setMinimapCollapsed(false)} title="Show minimap (M)" aria-label="Show minimap">
-        <MapIcon size={14} />
-      </button>
-    );
-  }
 
   const t = clampTransform(mapTransform, width, height);
 
@@ -718,6 +717,11 @@ export default function Minimap() {
                   fill={frame.color}
                 />
               );
+            })}
+            {workspace.stacks.filter((stack) => stack.collapsed).map((stack) => {
+              const chip = stackChip(stack.anchor, stack.members.length);
+              const box = projectViewport(chip);
+              return <rect key={stack.id} className="minimap-stack" x={box.left} y={box.top} width={Math.max(MIN_SIZE, box.width)} height={Math.max(MIN_SIZE, box.height)} rx={3} />;
             })}
             {workspace.regions.map((region) => {
               const box = projectViewport(regionDisplayRect(region));
@@ -907,7 +911,7 @@ export default function Minimap() {
             {scopedByY && <em> · scoped to y {Math.round(axisScope?.value ?? 0)}</em>}
           </span>
           <span className="sr-only" role="status" aria-live="polite">
-            Canvas position {Math.round((viewRect.x + viewRect.width / 2) / ruler.step) * ruler.step}, {ruler.marks.length} item marks.
+            Canvas position {Math.round((rulerViewRect.x + rulerViewRect.width / 2) / ruler.step) * ruler.step}, {ruler.marks.length} item marks.
           </span>
           {rulerHover && (
             <div className="minimap-ruler-tooltip" style={{ left: clamp(rulerHover.left, 4, Math.max(4, width - 174)) }}>
@@ -922,4 +926,18 @@ export default function Minimap() {
       </button>
     </div>
   );
+}
+
+
+/** Wrapper keeps the collapsed minimap cheap: no geometry/ruler work when hidden. */
+export default function Minimap() {
+  const collapsed = useCanvas((state) => state.minimapCollapsed);
+  if (collapsed) {
+    return (
+      <button type="button" data-canvas-ui className="minimap-toggle" onClick={() => useCanvas.getState().setMinimapCollapsed(false)} title="Show minimap (M)" aria-label="Show minimap">
+        <MapIcon size={14} />
+      </button>
+    );
+  }
+  return <MinimapExpanded />;
 }

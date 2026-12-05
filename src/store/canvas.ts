@@ -2,8 +2,8 @@ import { create } from 'zustand';
 import { loadCanvasState, saveCanvasState } from '@/lib/tauri-commands';
 import { createSaver } from '@/lib/persist';
 import { addMembers, bucketByColor, bucketBySource, colorName, defaultGroupColor, defaultGroupTitle, hiddenIds, migrateGroups, nextGroupColor, reconcileMembership, removeMembers, type Group } from '@/lib/groups';
-import { autoSides, chainPairs, type Placement } from '@/lib/arrange';
-import { findFreeSpot, placeBeside, revealRect } from '@/lib/placement';
+import { autoSides, chainPairs, planLayout, type Layout, type Placement } from '@/lib/arrange';
+import { clearOfOthers, findFreeSpot, placeBeside, revealRect } from '@/lib/placement';
 import { bookLabel } from '@/lib/note-clip';
 import { isDefaultView, mergePdfView, migratePdfViews, pruneViews, removePdfView, renamePdfView, type PdfViewState } from '@/lib/pdf-view';
 import { mergeBookView, migrateBookViews, pruneBookViews, removeBookView, renameBookView, type BookViewState } from '@/lib/book-view';
@@ -19,6 +19,9 @@ import { emptyCanvasFilter, isFilterActive, matchingIds, matchesFilter, type Can
 import { clusterPositions, connectedClusters } from '@/lib/smart-layout';
 import { categoryColor, growToFit, itemsInRegion, migrateRegions, resolveMove, type Region } from '@/lib/regions';
 import { planPaperFold, planSmartReclaim } from '@/lib/region-fold';
+import { migratePresentationStops, type PresentationStop } from '@/lib/presentation';
+import { fanPositions, migrateStacks, overlapClusters, stackChip, type CardStack } from '@/lib/stacks';
+import { extractMentions, migrateCommentThreads, type CommentAnchor, type CommentThread } from '@/lib/comments';
 import type { SortDirection, TableSortKey } from '@/lib/board-table';
 import { useFocus } from '@/store/focus';
 import { useLibrary } from '@/store/library';
@@ -29,7 +32,9 @@ import { normalizeWorkspaceColor, normalizeWorkspaceDescription, normalizeWorksp
 import { setCurrentWorkspace } from './workspace-context';
 import { migrateConnectors, sameConnection, type Connector, type ConnectorKind, type Point, type Side } from '@/lib/connectors';
 
-export type ResourceType = 'pdf' | 'note' | 'image' | 'card' | 'book' | 'audiobook' | 'video' | 'article' | 'recorder' | 'board';
+export type ResourceType = 'pdf' | 'note' | 'image' | 'card' | 'book' | 'audiobook' | 'video' | 'article' | 'recorder' | 'board' | 'comment';
+
+export interface CommentBlock { id: string; text: string; createdAt: number }
 
 export interface ArticleHighlight {
   id: string;
@@ -90,6 +95,12 @@ export interface Resource {
   starred?: boolean;
   /** Cards only: tags. */
   tags?: string[];
+  /** Comment elements: the text blocks that make up the note. */
+  commentBlocks?: CommentBlock[];
+  /** Comment elements: item this comment is attached to. */
+  linkedTo?: string;
+  /** Offset from the linked item's top-left, kept when it moves. */
+  linkOffset?: { x: number; y: number };
   /** Cards only: this card is a mind-map node. */
   mindmap?: { collapsed?: boolean };
   /** Hidden by a collapsed mind-map branch; excluded from the canvas like a collapsed group. */
@@ -120,6 +131,12 @@ export interface Workspace {
   groups: Group[];
   /** Named, typed regions mapped onto the canvas. */
   regions: Region[];
+  /** Ordered stops for the guided tour of this board. */
+  presentationStops: PresentationStop[];
+  /** Collapsed/fanned sticky-note stacks. */
+  stacks: CardStack[];
+  /** Threaded comments pinned to cards or canvas points. */
+  commentThreads: CommentThread[];
   view: CanvasView;
   /** Optional emoji marker shown in the workspace switcher. */
   icon?: string;
@@ -139,6 +156,9 @@ export interface Board {
   connectors: Connector[];
   groups: Group[];
   regions: Region[];
+  presentationStops: PresentationStop[];
+  stacks: CardStack[];
+  commentThreads: CommentThread[];
   view: CanvasView;
 }
 
@@ -158,7 +178,7 @@ export const MIN_WINDOW_HEIGHT = 180;
 const HISTORY_LIMIT = 100;
 const DEFAULT_VIEW: CanvasView = { x: 0, y: 0, zoom: 1 };
 /** Board/workspace navigation always opens with a clean view of the new board. */
-const CLEARED_FILTER = { filter: emptyCanvasFilter(), filterOpen: false, connectorKindFilter: null, regionTool: false };
+const CLEARED_FILTER = { filter: emptyCanvasFilter(), filterOpen: false, connectorKindFilter: null, regionTool: false, commentTool: false, canvasSearchOpen: false, canvasSearchMatches: [], presentation: { open: false, index: 0 } };
 
 /** Bump whenever the persisted shape changes; `migrateCanvasState` reads it off the saved file. */
 export const CANVAS_STATE_VERSION = 3;
@@ -188,6 +208,7 @@ export const DEFAULT_SIZES: Record<ResourceType, { width: number; height: number
   article: { width: 760, height: 880 },
   recorder: { width: 560, height: 360 },
   board: { width: 360, height: 240 },
+  comment: { width: 320, height: 260 },
 };
 
 const MIN_CARD_WIDTH = 240;
@@ -266,8 +287,17 @@ export interface UiSlice {
   boardTableSort: { key: TableSortKey; direction: SortDirection };
   /** Drag on empty canvas to draw a new mapped region. */
   regionTool: boolean;
+  /** Next canvas click places a comment pin. */
+  commentTool: boolean;
+  /** Guided tour playback state (transient); stops themselves live on the board. */
+  presentation: { open: boolean; index: number };
   /** Category name assigned to the next drawn region. */
   regionDrawCategory: string;
+  /** Canvas-local text search bar and the items it matched. */
+  canvasSearchOpen: boolean;
+  canvasSearchMatches: string[];
+  setCanvasSearchOpen: (open: boolean) => void;
+  setCanvasSearchMatches: (ids: string[]) => void;
   setLocked: (locked: boolean) => void;
   setMinimapCollapsed: (collapsed: boolean) => void;
   setViewport: (size: { width: number; height: number }) => void;
@@ -279,6 +309,8 @@ export interface UiSlice {
   setBoardTableSort: (sort: { key: TableSortKey; direction: SortDirection }) => void;
   setRegionTool: (active: boolean) => void;
   setRegionDrawCategory: (category: string) => void;
+  setCommentTool: (active: boolean) => void;
+  setPresentation: (state: { open: boolean; index: number }) => void;
 }
 
 /** What the user has chosen: the last-touched window and the whole multi-selection. */
@@ -320,6 +352,33 @@ export interface HistoryChange extends Array<ResourcePatch> {
   groupsAfter?: Group[];
   regionsBefore?: Region[];
   regionsAfter?: Region[];
+  stopsBefore?: PresentationStop[];
+  stopsAfter?: PresentationStop[];
+  stacksBefore?: CardStack[];
+  stacksAfter?: CardStack[];
+  commentsBefore?: CommentThread[];
+  commentsAfter?: CommentThread[];
+}
+
+/** Keep linked comments glued to the item they are attached to. */
+function syncLinkedComments(resources: Resource[], moved: ReadonlySet<string>): Resource[] {
+  const next = new Map(resources.map((resource) => [resource.id, resource]));
+  let changed = false;
+  const result = resources.map((resource) => {
+    if (resource.type !== 'comment' || !resource.linkedTo) return resource;
+    const target = next.get(resource.linkedTo);
+    if (!target) return resource;
+    if (moved.has(resource.id)) {
+      changed = true;
+      return { ...resource, linkOffset: { x: resource.x - target.x, y: resource.y - target.y } };
+    }
+    if (moved.has(target.id) && resource.linkOffset) {
+      changed = true;
+      return { ...resource, x: target.x + resource.linkOffset.x, y: target.y + resource.linkOffset.y };
+    }
+    return resource;
+  });
+  return changed ? result : resources;
 }
 
 function withHistory(
@@ -330,6 +389,12 @@ function withHistory(
   groupsAfter?: Group[],
   regionsBefore?: Region[],
   regionsAfter?: Region[],
+  stopsBefore?: PresentationStop[],
+  stopsAfter?: PresentationStop[],
+  stacksBefore?: CardStack[],
+  stacksAfter?: CardStack[],
+  commentsBefore?: CommentThread[],
+  commentsAfter?: CommentThread[],
 ): HistoryChange {
   const entry = [...patches] as HistoryChange;
   entry.connectorsBefore = connectorsBefore;
@@ -338,6 +403,12 @@ function withHistory(
   if (groupsAfter) entry.groupsAfter = groupsAfter;
   if (regionsBefore) entry.regionsBefore = regionsBefore;
   if (regionsAfter) entry.regionsAfter = regionsAfter;
+  if (stopsBefore) entry.stopsBefore = stopsBefore;
+  if (stopsAfter) entry.stopsAfter = stopsAfter;
+  if (stacksBefore) entry.stacksBefore = stacksBefore;
+  if (stacksAfter) entry.stacksAfter = stacksAfter;
+  if (commentsBefore) entry.commentsBefore = commentsBefore;
+  if (commentsAfter) entry.commentsAfter = commentsAfter;
   return entry;
 }
 
@@ -395,6 +466,8 @@ export interface WorkspacesSlice {
   fitToContent: (ids?: string[], rightInset?: number) => void;
   focusResource: (id: string) => void;
   openResource: (input: OpenResourceInput, options?: OpenOptions) => string;
+  /** Add a movable comment element, optionally attached to an existing item. */
+  addComment: (options?: { at?: Point; linkedTo?: string }) => string;
   addCard: (input: CardInput) => string;
   setCardProperty: (id: string, propertyId: string, value: string, record?: boolean) => void;
   /** Apply a batch of card edits as one undo step. `source: null` clears the source. */
@@ -421,11 +494,31 @@ export interface WorkspacesSlice {
   /** Group cards on the canvas by tag or source book. */
   groupCardsByField: (field: 'tag' | 'book', options: Array<{ value: string; color: string }>) => void;
   /** Arrange cards into labelled groups by their connector neighbourhoods. Returns the cluster count. */
-  groupByConnections: () => number;
+  groupByConnections: (seedId?: string, withGroup?: boolean) => number;
+  /** Arrange one connected cluster with a chosen layout, clear of other items. */
+  arrangeCluster: (seedId: string, layout: Layout, withGroup: boolean) => number;
   /** Mapped regions: add, edit and remove. Each change is one undo step. */
   addRegion: (rect: Region['rect'], category?: string) => string;
   updateRegion: (id: string, patch: Partial<Omit<Region, 'id'>>) => void;
   removeRegion: (id: string) => void;
+  /** Guided tour stops: each edit is one undo step. */
+  addPresentationStop: (stop: PresentationStop) => void;
+  updatePresentationStop: (id: string, patch: Partial<Omit<PresentationStop, 'id'>>) => void;
+  removePresentationStop: (id: string) => void;
+  movePresentationStop: (id: string, direction: number) => void;
+  /** Sticky-note stacks: collapse cards dropped on one spot, fan them out on click. */
+  createStack: (ids: string[]) => void;
+  toggleStack: (id: string) => void;
+  removeStack: (id: string) => void;
+  stackOverlaps: (ids: string[]) => void;
+  /** Threaded comments: add, reply, resolve and remove. */
+  addCommentThread: (anchor: CommentAnchor, text: string) => string;
+  /** Create an empty thread so the first message can be typed inline on the canvas. */
+  createCommentThread: (anchor: CommentAnchor) => string;
+  addCommentReply: (id: string, text: string) => void;
+  updateCommentMessage: (id: string, messageId: string, text: string) => void;
+  resolveCommentThread: (id: string, resolved: boolean) => void;
+  removeCommentThread: (id: string) => void;
   /** Rename a user-named category on every region that uses it. */
   renameRegionCategory: (from: string, to: string) => void;
   /** Fold a region using its chosen mode; expand restores every saved position. */
@@ -439,7 +532,7 @@ export interface WorkspacesSlice {
   updateConnector: (id: string, patch: Partial<Omit<Connector, 'id'>>) => void;
   removeConnector: (id: string) => void;
   /** Move several windows at once (one undo step). `reconcile` lets dropped cards join or leave groups. */
-  placeResources: (positions: Placement, options?: { reconcile?: boolean; record?: boolean; respectRegions?: boolean }) => void;
+  placeResources: (positions: Placement, options?: { reconcile?: boolean; record?: boolean; respectRegions?: boolean; stack?: boolean }) => void;
   closeResources: (ids: string[]) => void;
   /** Duplicate resources (including card properties) and select the copies. */
   duplicateResources: (ids: string[]) => string[];
@@ -494,7 +587,7 @@ export interface CanvasStore extends WorkspacesSlice, ViewsSlice, SelectionSlice
   removeTrash: (id: string) => void;
   emptyTrash: () => void;
   /** Replace a board's contents (used when creating from a template or importing). */
-  replaceBoardContent: (id: string, resources: Resource[], connectors: Connector[], groups: Group[], regions?: Region[]) => void;
+  replaceBoardContent: (id: string, resources: Resource[], connectors: Connector[], groups: Group[], regions?: Region[], presentationStops?: PresentationStop[], stacks?: CardStack[], commentThreads?: CommentThread[]) => void;
 }
 
 export function activeWorkspace(state: Pick<CanvasStore, 'workspaces' | 'activeWorkspaceId'>): Workspace {
@@ -509,12 +602,15 @@ interface SliceContext {
   updateActive: (updater: (workspace: Workspace) => Workspace) => void;
   commitResources: (next: Resource[], record?: boolean) => void;
   commitRegions: (next: Region[], record?: boolean) => void;
+  commitStops: (next: PresentationStop[]) => void;
+  commitStacks: (next: CardStack[], positions?: Record<string, { x: number; y: number }>) => void;
+  commitComments: (next: CommentThread[]) => void;
   recordGroupChange: (before: Group[], after: Group[]) => void;
   setViewInternal: (view: CanvasView) => void;
 }
 
 function newWorkspace(name: string, id: string = uid()): Workspace {
-  return { id, name, resources: [], connectors: [], groups: [], regions: [], view: { ...DEFAULT_VIEW } };
+  return { id, name, resources: [], connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: { ...DEFAULT_VIEW } };
 }
 
 function finiteOr(value: unknown, fallback: number): number {
@@ -659,6 +755,23 @@ function migrateResource(raw: unknown, index: number): Resource | null {
       ? { collapsed: (data.mindmap as Record<string, unknown>).collapsed === true }
       : undefined,
     hidden: data.hidden === true,
+    commentBlocks: type === 'comment' && Array.isArray(data.commentBlocks)
+      ? data.commentBlocks.flatMap((block) => {
+        if (!block || typeof block !== 'object') return [];
+        const value = block as Record<string, unknown>;
+        if (typeof value.text !== 'string') return [];
+        return [{
+          id: typeof value.id === 'string' && value.id ? value.id : uid(),
+          text: value.text.slice(0, 4000),
+          createdAt: typeof value.createdAt === 'number' && Number.isFinite(value.createdAt) ? value.createdAt : Date.now(),
+        }];
+      })
+      : undefined,
+    linkedTo: typeof data.linkedTo === 'string' && data.linkedTo ? data.linkedTo : undefined,
+    linkOffset: data.linkOffset && typeof data.linkOffset === 'object'
+      && typeof (data.linkOffset as Record<string, unknown>).x === 'number'
+      && typeof (data.linkOffset as Record<string, unknown>).y === 'number'
+      ? (data.linkOffset as { x: number; y: number }) : undefined,
     lockedByUser: data.lockedByUser === true,
     userHidden: data.userHidden === true,
     pinned: data.pinned === true,
@@ -742,6 +855,9 @@ export function migrateCanvasState(raw: unknown): {
           connectors: migrateConnectors(w.connectors, new Set(resources.map((r) => r.id)), uid),
           groups: migrateGroups(w.groups, new Set(resources.map((r) => r.id)), uid),
           regions: migrateRegions(w.regions, uid),
+          presentationStops: migratePresentationStops(w.presentationStops, uid),
+          stacks: migrateStacks(w.stacks, uid),
+          commentThreads: migrateCommentThreads(w.commentThreads, uid),
           view: migrateView(w.view ?? w.canvasView),
           icon: normalizeWorkspaceIcon(w.icon),
           color: normalizeWorkspaceColor(w.color),
@@ -751,7 +867,7 @@ export function migrateCanvasState(raw: unknown): {
         };
       });
   } else if (Array.isArray(data.resources)) {
-    workspaces = [{ id: 'default', name: 'Default Workspace', resources: migrateResources(data.resources), connectors: [], groups: [], regions: [], view: migrateView(data.view) }];
+    workspaces = [{ id: 'default', name: 'Default Workspace', resources: migrateResources(data.resources), connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: migrateView(data.view) }];
   }
   const unique = new Map<string, Workspace>();
   for (const workspace of workspaces) if (!unique.has(workspace.id)) unique.set(workspace.id, workspace);
@@ -782,7 +898,7 @@ export function migrateCanvasState(raw: unknown): {
       : [];
     boards[workspace.id] = normalized.length > 0
       ? normalized
-      : [{ id: 'main', name: 'Main canvas', resources: workspace.resources, connectors: workspace.connectors, groups: workspace.groups, regions: workspace.regions, view: workspace.view }];
+      : [{ id: 'main', name: 'Main canvas', resources: workspace.resources, connectors: workspace.connectors, groups: workspace.groups, regions: workspace.regions, presentationStops: workspace.presentationStops, stacks: workspace.stacks, commentThreads: workspace.commentThreads, view: workspace.view }];
   }
   const savedActive = typeof data.activeBoardId === 'string' ? data.activeBoardId : 'main';
   const activeBoardId = (boards[activeWorkspaceId] ?? []).some((board) => board.id === savedActive) ? savedActive : 'main';
@@ -798,6 +914,9 @@ export function migrateCanvasState(raw: unknown): {
         connectors: activeBoard.connectors,
         groups: activeBoard.groups,
         regions: activeBoard.regions,
+        presentationStops: activeBoard.presentationStops,
+        stacks: activeBoard.stacks,
+        commentThreads: activeBoard.commentThreads,
         view: activeBoard.view,
       };
     }
@@ -837,6 +956,9 @@ function normalizeBoard(raw: unknown, workspace: Workspace, index: number): Boar
     connectors: migrateConnectors(raw.connectors, new Set(resources.map((r) => r.id)), uid),
     groups: migrateGroups(raw.groups, new Set(resources.map((r) => r.id)), uid),
     regions: migrateRegions(raw.regions, uid),
+    presentationStops: migratePresentationStops(raw.presentationStops, uid),
+    stacks: migrateStacks(raw.stacks, uid),
+    commentThreads: migrateCommentThreads(raw.commentThreads, uid),
     view: migrateView(raw.view ?? workspace.view),
   };
 }
@@ -1012,6 +1134,10 @@ function createUiSlice({ set }: SliceContext): UiSlice {
     boardTableSort: { key: 'canvas', direction: 'asc' },
     regionTool: false,
     regionDrawCategory: '',
+    canvasSearchOpen: false,
+    canvasSearchMatches: [],
+    commentTool: false,
+    presentation: { open: false, index: 0 },
     setLocked: (locked) => set({ locked }),
     setMinimapCollapsed: (minimapCollapsed) => set({ minimapCollapsed }),
     setViewport: (size) =>
@@ -1038,6 +1164,10 @@ function createUiSlice({ set }: SliceContext): UiSlice {
     setBoardTableSort: (boardTableSort) => set({ boardTableSort }),
     setRegionTool: (regionTool) => set({ regionTool }),
     setRegionDrawCategory: (regionDrawCategory) => set({ regionDrawCategory }),
+    setCanvasSearchOpen: (canvasSearchOpen) => set({ canvasSearchOpen }),
+    setCanvasSearchMatches: (canvasSearchMatches) => set({ canvasSearchMatches }),
+    setCommentTool: (commentTool) => set({ commentTool }),
+    setPresentation: (presentation) => set({ presentation }),
   };
 }
 
@@ -1122,6 +1252,9 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
         connectors: (change.connectorsBefore ?? w.connectors).filter((c) => surviving.has(c.from) && surviving.has(c.to)),
         groups: change.groupsBefore ?? w.groups,
         regions: change.regionsBefore ?? w.regions,
+        presentationStops: change.stopsBefore ?? w.presentationStops,
+        stacks: change.stacksBefore ?? w.stacks,
+        commentThreads: change.commentsBefore ?? w.commentThreads,
       }));
       set({
         past: past.slice(0, -1),
@@ -1142,6 +1275,9 @@ function createHistorySlice({ set, get, updateActive, active }: SliceContext): H
         connectors: (change.connectorsAfter ?? w.connectors).filter((c) => surviving.has(c.from) && surviving.has(c.to)),
         groups: change.groupsAfter ?? w.groups,
         regions: change.regionsAfter ?? w.regions,
+        presentationStops: change.stopsAfter ?? w.presentationStops,
+        stacks: change.stacksAfter ?? w.stacks,
+        commentThreads: change.commentsAfter ?? w.commentThreads,
       }));
       set({
         future: future.slice(0, -1),
@@ -1175,7 +1311,7 @@ function createViewsSlice({ set, get }: SliceContext): ViewsSlice {
   };
 }
 
-function createWorkspacesSlice({ set, get, active, updateActive, commitResources, commitRegions, recordGroupChange, setViewInternal }: SliceContext): WorkspacesSlice {
+function createWorkspacesSlice({ set, get, active, updateActive, commitResources, commitRegions, commitStops, commitStacks, commitComments, recordGroupChange, setViewInternal }: SliceContext): WorkspacesSlice {
   const snapshotBoards = (state: CanvasStore): Record<string, Board[]> => {
     const workspaceId = state.activeWorkspaceId;
     const workspace = activeWorkspace(state);
@@ -1190,6 +1326,9 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
               connectors: workspace.connectors,
               groups: workspace.groups,
               regions: workspace.regions,
+              presentationStops: workspace.presentationStops,
+              stacks: workspace.stacks,
+              commentThreads: workspace.commentThreads,
               view: workspace.view,
             }
           : board,
@@ -1204,6 +1343,9 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       connectors: board.connectors,
       groups: board.groups,
       regions: board.regions,
+      presentationStops: board.presentationStops,
+      stacks: board.stacks,
+      commentThreads: board.commentThreads,
       view: board.view,
     }));
 
@@ -1211,7 +1353,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
     workspaces: [newWorkspace('Default Workspace', 'default')],
     activeWorkspaceId: 'default',
     boards: {
-      default: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], regions: [], view: { ...DEFAULT_VIEW } }],
+      default: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: { ...DEFAULT_VIEW } }],
     },
     activeBoardId: 'main',
     boardByWorkspace: {},
@@ -1225,13 +1367,13 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       const board: Board = {
         id,
         name: name.trim().slice(0, 80) || 'Untitled canvas',
-        resources: [], connectors: [], groups: [], regions: [], view: { ...DEFAULT_VIEW },
+        resources: [], connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: { ...DEFAULT_VIEW },
       };
       const list = [...(boards[workspaceId] ?? []), board];
       // Keep the workspace's icon/colour/description — only its canvas content is replaced.
       const empty: Workspace = {
         ...activeWorkspace(state),
-        resources: [], connectors: [], groups: [], regions: [], view: { ...DEFAULT_VIEW },
+        resources: [], connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: { ...DEFAULT_VIEW },
       };
       set({
         boards: { ...boards, [workspaceId]: list },
@@ -1419,7 +1561,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         boards,
         workspaces: state.workspaces.map((workspace) =>
           board && workspace.id === id
-            ? { ...workspace, resources: board.resources, connectors: board.connectors, groups: board.groups, regions: board.regions, view: board.view }
+            ? { ...workspace, resources: board.resources, connectors: board.connectors, groups: board.groups, regions: board.regions, presentationStops: board.presentationStops, stacks: board.stacks, commentThreads: board.commentThreads, view: board.view }
             : workspace,
         ),
         activeWorkspaceId: id,
@@ -1436,7 +1578,7 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         workspaces: [...state.workspaces, workspace],
         boards: {
           ...boards,
-          [workspace.id]: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], regions: [], view: { ...DEFAULT_VIEW } }],
+          [workspace.id]: [{ id: 'main', name: 'Main canvas', resources: [], connectors: [], groups: [], regions: [], presentationStops: [], stacks: [], commentThreads: [], view: { ...DEFAULT_VIEW } }],
         },
         activeWorkspaceId: workspace.id,
         activeBoardId: 'main',
@@ -1705,6 +1847,19 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       if (!explicit) setViewInternal(revealRect(view, viewport, { ...position, ...size }));
       return id;
     },
+    addComment: (options) => {
+      const target = options?.linkedTo ? active().resources.find((resource) => resource.id === options.linkedTo) : undefined;
+      if (options?.linkedTo && !target) return '';
+      const opts: OpenOptions = target ? { near: target.id } : { at: options?.at };
+      const id = get().openResource({ type: 'comment', title: 'Comment' }, opts);
+      const created = active().resources.find((resource) => resource.id === id);
+      get().updateResource(id, {
+        commentBlocks: [{ id: uid(), text: '', createdAt: Date.now() }],
+        linkedTo: target?.id,
+        linkOffset: target && created ? { x: created.x - target.x, y: created.y - target.y } : undefined,
+      }, false);
+      return id;
+    },
     addCard: (input) => {
       const resources = active().resources;
       const size = estimateCardSize(input.content, input.note);
@@ -1809,38 +1964,86 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
       }));
       if (Object.keys(positions).length > 0) get().placeResources(positions, { reconcile: false });
     },
-    groupByConnections: () => {
+    groupByConnections: (seedId, withGroup = true) => {
       const workspace = active();
       const hidden = hiddenResourceIds(workspace);
       const ids = workspace.resources
-        .filter((resource) => resource.type === 'card' && !resource.minimized && !resource.lockedByUser && !hidden.has(resource.id))
+        .filter((resource) => !resource.minimized && !resource.lockedByUser && !hidden.has(resource.id))
         .map((resource) => resource.id);
       if (ids.length === 0) return 0;
       const allowed = new Set(ids);
       const edges = workspace.connectors
         .filter((connector) => allowed.has(connector.from) && allowed.has(connector.to))
         .map((connector) => ({ from: connector.from, to: connector.to }));
-      const clusters = connectedClusters(ids, edges);
+      const allClusters = connectedClusters(ids, edges);
+      const clusters = seedId ? allClusters.filter((members) => members.includes(seedId)) : allClusters;
+      if (clusters.length === 0) return 0;
       const groups: Group[] = clusters.map((members, index) => ({
         id: uid(),
-        title: members.length > 1 ? `Cluster ${index + 1}` : 'On its own',
+        title: seedId ? 'Connected group' : (members.length > 1 ? `Cluster ${index + 1}` : 'On its own'),
         color: CARD_COLORS[index % CARD_COLORS.length],
         members,
         collapsed: false,
         sourceProperty: '__connections',
         sourceValue: String(index),
       }));
-      // Generated layouts replace one another, just like group-by-property/tag.
-      const beforeGroups = workspace.groups;
-      updateActive((current) => ({
-        ...current,
-        groups: [...current.groups.filter((group) => !group.sourceProperty), ...groups],
-      }));
-      recordGroupChange(beforeGroups, active().groups);
+      if (withGroup) {
+        // Generated layouts replace one another, just like group-by-property/tag.
+        const beforeGroups = workspace.groups;
+        updateActive((current) => ({
+          ...current,
+          groups: [
+            ...current.groups.filter((group) => seedId ? group.sourceProperty !== '__connections' : !group.sourceProperty),
+            ...groups,
+          ],
+        }));
+        recordGroupChange(beforeGroups, active().groups);
+      }
       const positions = clusterPositions(clusters, active().view);
       get().placeResources(positions, { reconcile: false });
-      get().recordActivity(`Clustered ${clusters.length} connected group${clusters.length === 1 ? '' : 's'}`, ids);
+      get().recordActivity(seedId
+        ? `${withGroup ? 'Grouped and arranged' : 'Arranged'} ${clusters[0].length} connected items`
+        : `Clustered ${clusters.length} connected group${clusters.length === 1 ? '' : 's'}`, seedId ? clusters[0] : ids);
       return clusters.length;
+    },
+    arrangeCluster: (seedId, layout, withGroup) => {
+      const workspace = active();
+      const hidden = hiddenResourceIds(workspace);
+      const candidates = workspace.resources.filter((resource) =>
+        !resource.minimized && !resource.lockedByUser && !hidden.has(resource.id));
+      const allowed = new Set(candidates.map((resource) => resource.id));
+      if (!allowed.has(seedId)) return 0;
+      const edges = workspace.connectors
+        .filter((connector) => allowed.has(connector.from) && allowed.has(connector.to))
+        .map((connector) => ({ from: connector.from, to: connector.to }));
+      const cluster = connectedClusters([...allowed], edges).find((members) => members.includes(seedId));
+      if (!cluster || cluster.length < 2) return 0;
+      const members = new Set(cluster);
+      const items = candidates.filter((resource) => members.has(resource.id)).map((resource) => ({
+        id: resource.id, x: resource.x, y: resource.y, width: resource.width, height: resource.height,
+        title: resource.title, color: resource.color, source: resource.source?.title, page: resource.source?.page,
+      }));
+      const others = candidates.filter((resource) => !members.has(resource.id)).map((resource) => ({
+        x: resource.x, y: resource.y, width: resource.width, height: resource.height,
+      }));
+      let plan = planLayout(items, { layout, order: 'position', spacing: 'normal' });
+      plan = clearOfOthers(plan, items, others);
+
+      if (withGroup) {
+        const beforeGroups = workspace.groups;
+        const groups = [{
+          id: uid(), title: 'Connected group', color: CARD_COLORS[0], members: cluster,
+          collapsed: false, sourceProperty: '__connections', sourceValue: '0',
+        }];
+        updateActive((current) => ({
+          ...current,
+          groups: [...current.groups.filter((group) => group.sourceProperty !== '__connections'), ...groups],
+        }));
+        recordGroupChange(beforeGroups, active().groups);
+      }
+      get().placeResources(plan, { reconcile: false });
+      get().recordActivity(`${withGroup ? 'Grouped and arranged' : 'Arranged'} ${cluster.length} connected items as ${layout}`, cluster);
+      return cluster.length;
     },
     addRegion: (rect, category) => {
       const id = uid();
@@ -1940,6 +2143,136 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
         future: [],
       }));
+    },
+    addPresentationStop: (stop) => {
+      commitStops([...active().presentationStops, stop]);
+    },
+    updatePresentationStop: (id, patch) => {
+      const stops = active().presentationStops;
+      if (!stops.some((stop) => stop.id === id)) return;
+      commitStops(stops.map((stop) => (stop.id === id ? { ...stop, ...patch, id } : stop)));
+    },
+    removePresentationStop: (id) => {
+      const stops = active().presentationStops;
+      if (!stops.some((stop) => stop.id === id)) return;
+      commitStops(stops.filter((stop) => stop.id !== id));
+    },
+    movePresentationStop: (id, direction) => {
+      const stops = [...active().presentationStops];
+      const index = stops.findIndex((stop) => stop.id === id);
+      const target = index + direction;
+      if (index < 0 || target < 0 || target >= stops.length) return;
+      [stops[index], stops[target]] = [stops[target], stops[index]];
+      commitStops(stops);
+    },
+    createStack: (ids) => {
+      const workspace = active();
+      const wanted = new Set(ids);
+      const cards = workspace.resources.filter((resource) =>
+        resource.type === 'card' && wanted.has(resource.id) && !resource.minimized && !resource.lockedByUser);
+      if (cards.length < 2) return;
+      const anchor = { x: cards[0].x, y: cards[0].y };
+      const saved: CardStack['saved'] = {};
+      const positions: Record<string, { x: number; y: number }> = {};
+      for (const card of cards) {
+        saved[card.id] = { x: card.x, y: card.y };
+        positions[card.id] = anchor;
+      }
+      const stack: CardStack = { id: uid(), members: cards.map((card) => card.id), collapsed: true, anchor, saved };
+      commitStacks([...workspace.stacks, stack], positions);
+    },
+    toggleStack: (id) => {
+      const workspace = active();
+      const stack = workspace.stacks.find((item) => item.id === id);
+      if (!stack) return;
+      const byId = new Map(workspace.resources.map((resource) => [resource.id, resource]));
+      const members = stack.members.map((memberId) => byId.get(memberId)).filter((resource): resource is NonNullable<typeof resource> => !!resource);
+      if (stack.collapsed) {
+        const positions = fanPositions(members, stack.anchor, workspace.resources.filter((resource) => !stack.members.includes(resource.id)));
+        commitStacks(workspace.stacks.map((item) => (item.id === id ? { ...item, collapsed: false, saved: { ...item.saved, ...Object.fromEntries(Object.entries(positions).map(([key, value]) => [key, value])) } } : item)), positions);
+      } else {
+        const positions: Record<string, { x: number; y: number }> = {};
+        for (const member of members) positions[member.id] = stack.saved[member.id] ?? stack.anchor;
+        commitStacks(workspace.stacks.map((item) => (item.id === id ? { ...item, collapsed: true } : item)), positions);
+      }
+    },
+    removeStack: (id) => {
+      const workspace = active();
+      if (!workspace.stacks.some((stack) => stack.id === id)) return;
+      const stack = workspace.stacks.find((item) => item.id === id)!;
+      const positions: Record<string, { x: number; y: number }> = {};
+      if (stack.collapsed) for (const member of stack.members) positions[member] = stack.saved[member] ?? stack.anchor;
+      commitStacks(workspace.stacks.filter((item) => item.id !== id), positions);
+    },
+    stackOverlaps: (ids) => {
+      const workspace = active();
+      if (workspace.stacks.length > 0 || ids.length === 0) return;
+      const boxes = workspace.resources
+        .filter((resource) => resource.type === 'card' && !resource.minimized && !resource.lockedByUser)
+        .map((resource) => ({ id: resource.id, x: resource.x, y: resource.y, width: resource.width, height: resource.height }));
+      const clusters = overlapClusters(boxes, ids);
+      if (clusters.length === 0) return;
+      const wanted = new Set(ids);
+      const stack = clusters[0].filter((id) => wanted.has(id) || ids.length === 0);
+      if (stack.length < 2) return;
+      const anchorBox = boxes.find((box) => box.id === stack[0])!;
+      const anchor = { x: anchorBox.x, y: anchorBox.y };
+      const saved: CardStack['saved'] = {};
+      const positions: Record<string, { x: number; y: number }> = {};
+      for (const id of stack) {
+        const box = boxes.find((item) => item.id === id)!;
+        saved[id] = { x: box.x, y: box.y };
+        positions[id] = anchor;
+      }
+      commitStacks([...workspace.stacks, { id: uid(), members: stack, collapsed: true, anchor, saved }], positions);
+    },
+    addCommentThread: (anchor, text) => {
+      const workspace = active();
+      const cards = workspace.resources.map((resource) => ({ id: resource.id, title: resource.title }));
+      const id = uid();
+      const thread: CommentThread = {
+        id,
+        anchor,
+        resolved: false,
+        createdAt: Date.now(),
+        messages: [{ id: uid(), text: text.trim().slice(0, 4000), createdAt: Date.now(), mentions: extractMentions(text, cards) }],
+      };
+      commitComments([...workspace.commentThreads, thread]);
+      return id;
+    },
+    createCommentThread: (anchor) => {
+      const workspace = active();
+      const id = uid();
+      commitComments([...workspace.commentThreads, { id, anchor, resolved: false, createdAt: Date.now(), messages: [] }]);
+      return id;
+    },
+    updateCommentMessage: (id, messageId, text) => {
+      const threads = active().commentThreads;
+      const thread = threads.find((item) => item.id === id);
+      if (!thread || !text.trim()) return;
+      const cards = active().resources.map((resource) => ({ id: resource.id, title: resource.title }));
+      commitComments(threads.map((item) => (item.id === id
+        ? { ...item, messages: item.messages.map((message) => (message.id === messageId ? { ...message, text: text.trim().slice(0, 4000), mentions: extractMentions(text, cards) } : message)) }
+        : item)));
+    },
+    addCommentReply: (id, text) => {
+      const workspace = active();
+      const thread = workspace.commentThreads.find((item) => item.id === id);
+      if (!thread || !text.trim()) return;
+      const cards = workspace.resources.map((resource) => ({ id: resource.id, title: resource.title }));
+      commitComments(workspace.commentThreads.map((item) => item.id === id
+        ? { ...item, messages: [...item.messages, { id: uid(), text: text.trim().slice(0, 4000), createdAt: Date.now(), mentions: extractMentions(text, cards) }] }
+        : item));
+    },
+    resolveCommentThread: (id, resolved) => {
+      const threads = active().commentThreads;
+      if (!threads.some((thread) => thread.id === id)) return;
+      commitComments(threads.map((thread) => (thread.id === id ? { ...thread, resolved } : thread)));
+    },
+    removeCommentThread: (id) => {
+      const threads = active().commentThreads;
+      if (!threads.some((thread) => thread.id === id)) return;
+      commitComments(threads.filter((thread) => thread.id !== id));
     },
     clearPropertyGroups: () => {
       updateActive((workspace) => ({
@@ -2239,11 +2572,12 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         return { ...r, x: Math.round(resolved.x), y: Math.round(resolved.y) };
       });
       if (!changed) return;
-      commitResources(next, options?.record !== false);
+      commitResources(syncLinkedComments(next, new Set(Object.keys(positions))), options?.record !== false);
       if (grown.size > 0) {
         // Drag frames fire many times: grow without stacking history entries.
         commitRegions(regions.map((region) => (grown.has(region.id) ? { ...region, rect: grown.get(region.id)! } : region)), false);
       }
+      if (options?.stack) get().stackOverlaps(Object.keys(positions));
       get().recordActivity(`Moved ${Object.keys(positions).length} item${Object.keys(positions).length === 1 ? '' : 's'}`, Object.keys(positions));
       if (options?.reconcile) {
         const boxes = new Map(next.filter((r) => !r.minimized).map((r) => [r.id, { x: r.x, y: r.y, width: r.width, height: r.height }]));
@@ -2476,7 +2810,8 @@ function createWorkspacesSlice({ set, get, active, updateActive, commitResources
         next.y = Math.round(resolved.position.y);
       }
       if (next.x === target.x && next.y === target.y && next.width === target.width && next.height === target.height) return;
-      commitResources(resources.map((r) => (r.id === id ? { ...r, ...next } : r)));
+      const movedResources = resources.map((r) => (r.id === id ? { ...r, ...next } : r));
+      commitResources(syncLinkedComments(movedResources, new Set([id])));
     },
     bringToFront: (id) => {
       const resources = active().resources;
@@ -2667,6 +3002,51 @@ export const useCanvas = create<CanvasStore>((set, get) => {
     }
   };
 
+  const commitStops = (next: PresentationStop[]) => {
+    const current = active().presentationStops;
+    if (next === current) return;
+    const ws = active();
+    const change = withHistory([], ws.connectors, ws.connectors, ws.groups, ws.groups, ws.regions, ws.regions, current, next);
+    set((state) => ({
+      workspaces: state.workspaces.map((w) => (w.id === state.activeWorkspaceId ? { ...w, presentationStops: next } : w)),
+      past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+      future: [],
+    }));
+  };
+
+  const commitStacks = (next: CardStack[], positions?: Record<string, { x: number; y: number }>) => {
+    const ws = active();
+    if (next === ws.stacks && !positions) return;
+    const nextResources = positions
+      ? ws.resources.map((resource) => (positions[resource.id] ? { ...resource, ...positions[resource.id] } : resource))
+      : ws.resources;
+    const change = withHistory(
+      resourcePatches(ws.resources, nextResources),
+      ws.connectors, ws.connectors,
+      ws.groups, ws.groups,
+      ws.regions, ws.regions,
+      ws.presentationStops, ws.presentationStops,
+      ws.stacks, next,
+    );
+    set((state) => ({
+      workspaces: state.workspaces.map((w) => (w.id === state.activeWorkspaceId ? { ...w, resources: nextResources, stacks: next } : w)),
+      past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+      future: [],
+    }));
+  };
+
+  const commitComments = (next: CommentThread[]) => {
+    const ws = active();
+    if (next === ws.commentThreads) return;
+    const change = withHistory([], ws.connectors, ws.connectors, ws.groups, ws.groups, ws.regions, ws.regions,
+      ws.presentationStops, ws.presentationStops, ws.stacks, ws.stacks, ws.commentThreads, next);
+    set((state) => ({
+      workspaces: state.workspaces.map((w) => (w.id === state.activeWorkspaceId ? { ...w, commentThreads: next } : w)),
+      past: [...state.past.slice(-(HISTORY_LIMIT - 1)), change],
+      future: [],
+    }));
+  };
+
   const setViewInternal = (view: CanvasView) => {
     const next = { x: view.x, y: view.y, zoom: clamp(view.zoom, ZOOM_MIN, ZOOM_MAX) };
     const current = active().view;
@@ -2684,7 +3064,7 @@ export const useCanvas = create<CanvasStore>((set, get) => {
     }));
   };
 
-  const ctx: SliceContext = { set, get, active, updateActive, commitResources, commitRegions, recordGroupChange, setViewInternal };
+  const ctx: SliceContext = { set, get, active, updateActive, commitResources, commitRegions, commitStops, commitStacks, commitComments, recordGroupChange, setViewInternal };
 
   return {
     hydrated: false,
@@ -2714,6 +3094,9 @@ export const useCanvas = create<CanvasStore>((set, get) => {
         connectors: workspace.connectors,
         groups: workspace.groups,
         regions: workspace.regions,
+        presentationStops: workspace.presentationStops,
+        stacks: workspace.stacks,
+        commentThreads: workspace.commentThreads,
       };
       set((current) => ({ snapshots: [snapshot, ...current.snapshots].slice(0, 40) }));
       get().recordActivity('Saved a canvas snapshot', []);
@@ -2728,13 +3111,16 @@ export const useCanvas = create<CanvasStore>((set, get) => {
       const connectors = snapshot.connectors as Connector[];
       const groups = snapshot.groups as Group[];
       const regions = migrateRegions(snapshot.regions, uid);
+      const presentationStops = migratePresentationStops(snapshot.presentationStops, uid);
+      const stacks = migrateStacks(snapshot.stacks, uid);
+      const commentThreads = migrateCommentThreads(snapshot.commentThreads, uid);
       const list = (state.boards[snapshot.workspaceId] ?? []).map((item) => item.id === snapshot.boardId
-        ? { ...item, resources, connectors, groups, regions }
+        ? { ...item, resources, connectors, groups, regions, presentationStops, stacks, commentThreads }
         : item);
       set({
         boards: { ...state.boards, [snapshot.workspaceId]: list },
         workspaces: state.workspaces.map((workspace) => workspace.id === snapshot.workspaceId
-          ? { ...workspace, resources, connectors, groups, regions }
+          ? { ...workspace, resources, connectors, groups, regions, presentationStops, stacks, commentThreads }
           : workspace),
         past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
@@ -2766,17 +3152,17 @@ export const useCanvas = create<CanvasStore>((set, get) => {
     },
     removeTrash: (id) => set((state) => ({ trash: state.trash.filter((item) => item.id !== id) })),
     emptyTrash: () => set({ trash: [] }),
-    replaceBoardContent: (id, resources, connectors, groups, regions) => {
+    replaceBoardContent: (id, resources, connectors, groups, regions, presentationStops, stacks, commentThreads) => {
       const state = get();
       const workspaceId = state.activeWorkspaceId;
       const list = (state.boards[workspaceId] ?? []).map((board) =>
-        board.id === id ? { ...board, resources, connectors, groups, regions: regions ?? board.regions } : board,
+        board.id === id ? { ...board, resources, connectors, groups, regions: regions ?? board.regions, presentationStops: presentationStops ?? board.presentationStops, stacks: stacks ?? board.stacks, commentThreads: commentThreads ?? board.commentThreads } : board,
       );
       const target = list.find((board) => board.id === id);
       set({
         boards: { ...state.boards, [workspaceId]: list },
         workspaces: state.workspaces.map((workspace) => workspace.id === workspaceId && target
-          ? { ...workspace, resources: target.resources, connectors: target.connectors, groups: target.groups, regions: target.regions }
+          ? { ...workspace, resources: target.resources, connectors: target.connectors, groups: target.groups, regions: target.regions, presentationStops: target.presentationStops, stacks: target.stacks, commentThreads: target.commentThreads }
           : workspace),
         past: [], future: [], selectedId: null, selectedConnectorId: null, ...CLEARED_FILTER,
       });
@@ -2832,7 +3218,23 @@ useCanvas.subscribe((state, previous) => {
 });
 
 /** Windows tucked away because their group is collapsed. */
+let hiddenCache: {
+  resources: Workspace['resources'];
+  connectors: Workspace['connectors'];
+  groups: Workspace['groups'];
+  stacks: Workspace['stacks'];
+  regions: Workspace['regions'];
+  result: Set<string>;
+} | null = null;
+
 export function hiddenResourceIds(workspace: Workspace): Set<string> {
+  const cached = hiddenCache;
+  if (cached
+    && cached.resources === workspace.resources
+    && cached.connectors === workspace.connectors
+    && cached.groups === workspace.groups
+    && cached.stacks === workspace.stacks
+    && cached.regions === workspace.regions) return cached.result;
   const hidden = hiddenIds(workspace.groups, new Set(workspace.resources.map((r) => r.id)));
   // Mind-map collapse is derived from the current tree: a child added to a
   // collapsed branch is hidden too, and expanding always un-hides everything.
@@ -2855,6 +3257,9 @@ export function hiddenResourceIds(workspace: Workspace): Set<string> {
     // selection, connectors, alignment and the minimap stay consistent.
     if (resource.userHidden) hidden.add(resource.id);
   }
+  for (const stack of workspace.stacks) {
+    if (stack.collapsed) for (const id of stack.members) hidden.add(id);
+  }
   for (const region of workspace.regions) {
     if (!region.folded) continue;
     // Use the membership captured at fold time: items packed into the freed
@@ -2865,5 +3270,13 @@ export function hiddenResourceIds(workspace: Workspace): Set<string> {
     }
     else for (const id of itemsInRegion(region, workspace.resources)) hidden.add(id);
   }
+  return hidden;  hiddenCache = {
+    resources: workspace.resources,
+    connectors: workspace.connectors,
+    groups: workspace.groups,
+    stacks: workspace.stacks,
+    regions: workspace.regions,
+    result: hidden,
+  };
   return hidden;
 }

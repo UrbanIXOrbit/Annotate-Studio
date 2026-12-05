@@ -12,13 +12,17 @@ import ContextMenuHost from '@/components/ui/ContextMenu';
 import GlobalSearchDialog from '@/components/search/GlobalSearchDialog';
 import GraphView from '@/components/graph/GraphView';
 import ScratchCaptureDialog from '@/components/canvas/ScratchCaptureDialog';
+import SmartArrangeDialog from '@/components/canvas/SmartArrangeDialog';
+import ReadingLinkDialog from '@/components/canvas/ReadingLinkDialog';
 import WorkspaceHealthDialog from '@/components/study/WorkspaceHealthDialog';
 import { useAppEngines } from '@/components/app/useAppEngines';
 import { useApp } from '@/store/app';
+import { useCanvas } from '@/store/canvas';
 import { useFocus } from '@/store/focus';
 import { cn } from '@/lib/utils';
 
 const CanvasZone = dynamic(() => import('@/components/canvas/CanvasZone'), { ssr: false });
+const WorkspaceBoardMap = dynamic(() => import('@/components/canvas/WorkspaceBoardMap'), { ssr: false });
 const ChatPanel = dynamic(() => import('@/components/chatbot/ChatPanel'), { ssr: false });
 const LibraryTab = dynamic(() => import('@/components/study/LibraryTab'), { ssr: false });
 const InboxTab = dynamic(() => import('@/components/study/InboxTab'), { ssr: false });
@@ -36,9 +40,10 @@ export default function Home() {
   const view = useApp((state) => state.currentView);
   const onCanvas = view === 'canvas';
   const focusedId = useFocus((state) => state.focusedId);
+  const presentationOpen = useCanvas((state) => state.presentation.open);
 
   return (
-    <div className={cn('app', focusedId && 'focus-mode')}>
+    <div className={cn('app', focusedId && 'focus-mode', presentationOpen && 'presentation-mode')}>
       <TitleBar />
       <div className="app-body">
         <Sidebar />
@@ -49,6 +54,7 @@ export default function Home() {
             </div>
             {!onCanvas && (
               <div className="view view-visible view-scroll">
+                {view === 'boardmap' && <WorkspaceBoardMap />}
                 {view === 'library' && <LibraryTab />}
                 {view === 'inbox' && <InboxTab />}
                 {view === 'annotations' && <AnnotationsTab />}
@@ -73,6 +79,8 @@ export default function Home() {
       <GlobalSearchDialog />
       <GraphView />
       <ScratchCaptureDialog />
+      <SmartArrangeDialog />
+      <ReadingLinkDialog />
       <ContextMenuHost />
     </div>
   );

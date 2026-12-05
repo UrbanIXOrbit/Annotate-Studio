@@ -17,6 +17,7 @@ import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { useApp } from '@/store/app';
 import { useAnnotations } from '@/store/annotations';
 import { usePdfNav } from '@/lib/pdf-nav';
+import { useReadingLink } from '@/store/reading-link';
 import { cardTitle, normalizeQuote } from '@/lib/cards';
 import { toast, useToasts } from '@/store/toast';
 import NoteClipPicker from './NoteClipPicker';
@@ -122,6 +123,7 @@ function BookWindow({ resourceId, path, title }: BookWindowProps) {
 function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowProps & { bytes: Uint8Array; isExternal: boolean }) {
   const hostRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<FoliateView | null>(null);
+  const remoteScrollRef = useRef(false);
   const highlightColorRef = useRef('#FFCD45');
   const annotationStyleRef = useRef<AnnotationStyle>('highlight');
   const annotationStylesRef = useRef(new Map<string, AnnotationStyle>());
@@ -190,8 +192,21 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
         setSelection(null);
       }
       useCanvas.getState().setBookView(path, { cfi: detail.cfi });
+      if (detail.reason === 'scroll' && !remoteScrollRef.current) {
+        const partnerId = useReadingLink.getState().partner(resourceId);
+        const partner = partnerId ? activeWorkspace(useCanvas.getState()).resources.find((item) => item.id === partnerId) : undefined;
+        if (partner?.filePath) {
+          const link = useReadingLink.getState();
+          if (detail.fraction >= 0.999) {
+            link.setPaused(resourceId, true);
+          } else {
+            if (link.isPaused(resourceId)) link.setPaused(resourceId, false);
+            usePdfNav.getState().request(partner.filePath, 1, undefined, detail.fraction);
+          }
+        }
+      }
     },
-    [path],
+    [path, resourceId],
   );
 
   // Where the selection menu points. Rebound to every section document foliate loads.
@@ -374,6 +389,20 @@ function BookReader({ resourceId, path, title, bytes, isExternal }: BookWindowPr
       handledJumpRef.current = null;
     });
   }, [pendingJump, progress, path]);
+
+  // Side-by-side reading: follow a linked window's reading fraction.
+  useEffect(() => {
+    if (pendingJump?.fraction === undefined || !viewRef.current) return;
+    const fraction = pendingJump.fraction;
+    const nonce = pendingJump.nonce;
+    remoteScrollRef.current = true;
+    void viewRef.current.goToFraction(fraction).then(() => {
+      usePdfNav.getState().clear(path, nonce);
+      window.setTimeout(() => { remoteScrollRef.current = false; }, 300);
+    }).catch(() => {
+      remoteScrollRef.current = false;
+    });
+  }, [pendingJump, path]);
 
   const clearSelection = useCallback(() => {
     viewRef.current?.deselect();

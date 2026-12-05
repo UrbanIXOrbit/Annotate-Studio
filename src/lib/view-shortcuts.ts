@@ -12,6 +12,7 @@ export const MOD = isMac() ? '⌘' : 'Ctrl';
 /** Single source of truth for view shortcuts (sidebar labels, handler, Settings). */
 export const VIEW_SHORTCUTS: Array<{ key: string; view: ViewMode; label: string }> = [
   { key: '1', view: 'canvas', label: 'Canvas' },
+  { key: '.', view: 'boardmap', label: 'Board map' },
   { key: '2', view: 'library', label: 'Library' },
   { key: '3', view: 'books', label: 'Books' },
   { key: '4', view: 'annotations', label: 'Annotations' },

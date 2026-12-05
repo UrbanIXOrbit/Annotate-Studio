@@ -6,6 +6,7 @@ import { Copy, FilePlus2, Film, Headphones, ImagePlus, LayoutGrid, Lock, Mic, Ne
 import CanvasWindow from './CanvasWindow';
 import HiddenItemsLayer from './HiddenItemsLayer';
 import RegionLayer from './RegionLayer';
+import StackLayer from './StackLayer';
 import ConnectorLayer from './ConnectorLayer';
 import GroupLayer from './GroupLayer';
 import AlignmentGuides from './AlignmentGuides';
@@ -110,6 +111,7 @@ export default function CanvasViewport() {
     if (!element) return;
     const onWheel = (event: WheelEvent) => {
       const state = useCanvas.getState();
+      if (state.presentation.open) return;
       const current = activeWorkspace(state);
       const frozen = isFrozen(state);
       const { dx, dy } = wheelDelta(event, element.clientHeight);
@@ -206,6 +208,7 @@ export default function CanvasViewport() {
       const target = event.target instanceof Element ? event.target : null;
       if (target?.closest('.dialog-overlay, .popover, .context-menu')) return;
       const state = useCanvas.getState();
+      if (state.presentation.open) return;
       const focusedWindow = target?.closest('[data-window-id]')?.getAttribute('data-window-id') ?? null;
       const windowId = focusedWindow ?? state.selectedId;
       if (dispatchWindowKey(windowId, event, focusedWindow !== null || isContentWindow(windowId))) {
@@ -405,11 +408,24 @@ export default function CanvasViewport() {
   };
 
   const onPointerDown = (event: React.PointerEvent) => {
+    if (useCanvas.getState().presentation.open) return;
     if (event.button === 1) {
       startPan(event);
       return;
     }
-    if (event.button !== 0 || !isBackground(event.target)) return;
+    if (event.button !== 0) return;
+    if (commentTool && !locked) {
+      event.preventDefault();
+      event.stopPropagation();
+      const resourceId = (event.target as Element).closest('[data-window-id]')?.getAttribute('data-window-id');
+      const point = clientToWorld(event.clientX, event.clientY);
+      const id = resourceId ? useCanvas.getState().addComment({ linkedTo: resourceId }) : useCanvas.getState().addComment({ at: point });
+      useCanvas.getState().setCommentTool(false);
+      useCanvas.getState().select(id);
+      requestAnimationFrame(() => document.querySelector<HTMLTextAreaElement>('[data-window-id] .comment-block-text')?.focus());
+      return;
+    }
+    if (!isBackground(event.target)) return;
     if (regionTool && !locked) {
       event.preventDefault();
       regionStart.current = clientToWorld(event.clientX, event.clientY);
@@ -426,7 +442,7 @@ export default function CanvasViewport() {
   };
 
   const onDoubleClick = (event: React.MouseEvent) => {
-    if (!isBackground(event.target) || locked) return;
+    if (useCanvas.getState().presentation.open || !isBackground(event.target) || locked) return;
     const point = clientToWorld(event.clientX, event.clientY);
     void createNewNote({ at: { x: point.x - 24, y: point.y - 18 } });
   };
@@ -515,6 +531,7 @@ export default function CanvasViewport() {
   const step = gridStep(view.zoom);
   const [marquee, setMarquee] = useState<{ x0: number; y0: number; x1: number; y1: number } | null>(null);
   const regionTool = useCanvas((state) => state.regionTool);
+  const commentTool = useCanvas((state) => state.commentTool);
   const [draftRegion, setDraftRegion] = useState<{ x: number; y: number; width: number; height: number } | null>(null);
   const regionStart = useRef<{ x: number; y: number } | null>(null);
 
@@ -640,6 +657,7 @@ export default function CanvasViewport() {
           <CanvasWindow key={id} id={id} />
         ))}
         <HiddenItemsLayer />
+        <StackLayer />
         <AlignmentGuides />
         <ArrangePreview />
       </div>

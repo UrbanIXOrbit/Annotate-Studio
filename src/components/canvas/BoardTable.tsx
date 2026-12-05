@@ -480,6 +480,8 @@ export default function BoardTable() {
                 <Header label="Type" column="type" active={sortKey === 'type'} direction={sortDir} onClick={sortBy} />
                 <Header label="Source" column="source" active={sortKey === 'source'} direction={sortDir} onClick={sortBy} />
                 <th scope="col">Region</th>
+                <th scope="col">Comments</th>
+                <th scope="col">Stack</th>
                 <th scope="col">Tags</th>
                 <Header label="Links" column="links" active={sortKey === 'links'} direction={sortDir} onClick={sortBy} />
                 {columns.map((column) => (
@@ -530,6 +532,8 @@ export default function BoardTable() {
                     <td><span className={cn('board-table-type', `board-table-type-${row.type}`)}>{TYPE_LABELS[row.type] ?? row.type}</span></td>
                     <td>{row.source?.title ?? <span className="board-table-empty">—</span>}</td>
                     <td>{regionsForBox(workspace.regions, row)[0]?.title ?? <span className="board-table-empty">—</span>}</td>
+                    <td>{workspace.commentThreads.filter((thread) => thread.anchor.kind === 'resource' && thread.anchor.resourceId === row.id).length || <span className="board-table-empty">—</span>}</td>
+                    <td>{workspace.stacks.find((stack) => stack.members.includes(row.id)) ? (workspace.stacks.find((stack) => stack.members.includes(row.id))!.collapsed ? 'Stacked' : 'Fanned') : <span className="board-table-empty">—</span>}</td>
                     <td><TagCell id={row.id} tags={row.tags} /></td>
                     <td><LinksCell id={row.id} count={row.links} onJump={showOnCanvas} /></td>
                     {columns.map((column) => {

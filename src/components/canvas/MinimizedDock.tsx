@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useMemo } from 'react';
-import { BookOpen, FileText, Film, Headphones, Image as ImageIcon, LayoutDashboard, Mic, Newspaper, NotebookPen, StickyNote, X } from 'lucide-react';
+import { BookOpen, FileText, Film, Headphones, Image as ImageIcon, LayoutDashboard, MessageSquare, Mic, Newspaper, NotebookPen, StickyNote, X } from 'lucide-react';
 import { useActiveWorkspace, useCanvas } from '@/store/canvas';
 
 const ICONS = {
@@ -15,6 +15,7 @@ const ICONS = {
   article: <Newspaper size={13} />,
   recorder: <Mic size={13} />,
   board: <LayoutDashboard size={13} />,
+  comment: <MessageSquare size={13} />,
 };
 
 export default function MinimizedDock() {
