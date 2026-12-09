@@ -2,11 +2,13 @@
 
 import React from 'react';
 import { Eye, EyeOff, Lock } from 'lucide-react';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** Ghost chips for items the user hid, so they stay findable and restorable. */
 export default function HiddenItemsLayer() {
-  const resources = useActiveWorkspace().resources;
+  // Pan only changes view.x/y; subscribing to the whole workspace would
+  // re-render every ghost on every pan frame.
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const hidden = resources.filter((resource) => resource.userHidden);
   if (hidden.length === 0) return null;
 

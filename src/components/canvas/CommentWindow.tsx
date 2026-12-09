@@ -3,16 +3,16 @@
 import React, { useState } from 'react';
 import { Link2, Plus, Trash2, Unlink } from 'lucide-react';
 import { uid } from '@/lib/utils';
-import { activeWorkspace, useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** A movable comment element holding a series of text blocks. */
 export default function CommentWindow({ id }: { id: string }) {
   const resource = useCanvas((state) => activeWorkspace(state).resources.find((item) => item.id === id));
-  const workspace = useActiveWorkspace();
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   if (!resource) return null;
   const blocks = resource.commentBlocks ?? [];
-  const linked = resource.linkedTo ? workspace.resources.find((item) => item.id === resource.linkedTo) : undefined;
+  const linked = resource.linkedTo ? resources.find((item) => item.id === resource.linkedTo) : undefined;
 
   const save = (blockId: string, text: string) => {
     const next = blocks.map((block) => (block.id === blockId ? { ...block, text } : block));

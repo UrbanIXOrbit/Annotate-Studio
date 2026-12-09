@@ -1,5 +1,5 @@
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{json, Value};
 use tauri::State;
 
 use crate::analytics::StudyStats;
@@ -40,6 +40,47 @@ pub fn save_workspace_scopes(state: State<'_, AppState>, scopes: Value) -> Resul
         return Err("Workspace scopes must be an object".into());
     }
     write_json(&state.paths.workspace_scopes, &scopes)
+}
+
+/// Drop malformed text-cache entries so a hand-edited or half-written cache
+/// cannot put bogus documents into search results. Derived `searchText` fields
+/// are rebuilt on the JS side, so they are stripped here to keep the file small.
+fn sanitize_text_cache(value: Value) -> Value {
+    let mut out = serde_json::Map::new();
+    let Some(map) = value.as_object() else {
+        return Value::Object(out);
+    };
+    for (path, entry) in map {
+        let Some(object) = entry.as_object() else { continue };
+        let Some(key) = object.get("key").and_then(Value::as_str) else { continue };
+        let Some(doc) = object.get("doc").and_then(Value::as_object) else { continue };
+        let Some(text) = doc.get("text").and_then(Value::as_str) else { continue };
+        let Some(title) = doc.get("title").and_then(Value::as_str) else { continue };
+        let Some(kind) = doc.get("kind").and_then(Value::as_str) else { continue };
+        // File text is only ever indexed as one of these three kinds.
+        if key.is_empty() || path.is_empty() || !matches!(kind, "pdf" | "book" | "note") {
+            continue;
+        }
+        let mut clean = json!({ "path": path, "kind": kind, "title": title, "text": text });
+        if let Some(meta) = doc.get("meta").and_then(Value::as_str) {
+            if !meta.is_empty() {
+                clean["meta"] = json!(meta);
+            }
+        }
+        out.insert(path.clone(), json!({ "key": key, "doc": clean }));
+    }
+    Value::Object(out)
+}
+
+#[tauri::command(async)]
+pub fn load_text_cache(state: State<'_, AppState>) -> Result<Value, String> {
+    let stored = read_json_strict(&state.paths.text_cache)?.unwrap_or(Value::Null);
+    Ok(sanitize_text_cache(stored))
+}
+
+#[tauri::command(async)]
+pub fn save_text_cache(state: State<'_, AppState>, cache: Value) -> Result<(), String> {
+    write_json(&state.paths.text_cache, &sanitize_text_cache(cache))
 }
 
 #[tauri::command(async)]
@@ -171,4 +212,38 @@ pub fn get_recent_activity(state: State<'_, AppState>) -> Result<Vec<crate::anal
 #[tauri::command(async)]
 pub fn clear_study_activity(state: State<'_, AppState>) -> Result<(), String> {
     state.analytics.clear()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn text_cache_keeps_valid_entries_and_drops_derived_fields() {
+        let input = json!({
+            "notes/a.pdf": {
+                "key": "notes/a.pdf|2026-01-01|12|workspace",
+                "doc": {
+                    "path": "notes/a.pdf", "kind": "pdf", "title": "a", "text": "hello",
+                    "meta": "tag", "searchText": "hello", "searchMeta": "tag"
+                }
+            },
+            "broken": { "key": "", "doc": { "text": "x" } },
+            "junk": 42,
+        });
+        let clean = sanitize_text_cache(input);
+        let map = clean.as_object().unwrap();
+        assert_eq!(map.len(), 1);
+        let doc = map["notes/a.pdf"]["doc"].as_object().unwrap();
+        assert_eq!(doc.get("text").and_then(Value::as_str), Some("hello"));
+        assert_eq!(doc.get("meta").and_then(Value::as_str), Some("tag"));
+        assert!(doc.get("searchText").is_none());
+        assert!(doc.get("searchMeta").is_none());
+    }
+
+    #[test]
+    fn text_cache_tolerates_non_objects() {
+        assert!(sanitize_text_cache(Value::Null).as_object().unwrap().is_empty());
+        assert!(sanitize_text_cache(json!([])).as_object().unwrap().is_empty());
+    }
 }

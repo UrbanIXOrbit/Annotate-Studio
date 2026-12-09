@@ -6,14 +6,18 @@ import Popover from '@/components/ui/Popover';
 import { promptDialog } from '@/store/dialogs';
 import { uid } from '@/lib/utils';
 import type { PresentationStop } from '@/lib/presentation';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { useCanvas, activeWorkspace } from '@/store/canvas';
 
 /** Editor for the ordered stops of a board's guided tour. */
 export default function PresentationPanel() {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const workspace = useActiveWorkspace();
-  const stops = workspace.presentationStops;
+  const { presentationStops, regions } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { presentationStops: workspace.presentationStops, regions: workspace.regions };
+  }));
+  const stops = presentationStops;
   const selectedIds = useCanvas((state) => state.selectedIds);
   const presenting = useCanvas((state) => state.presentation.open);
   const boardView = useCanvas((state) => state.boardView);
@@ -29,7 +33,7 @@ export default function PresentationPanel() {
     void add({ kind: 'items', ids: [...selectedIds] }, `Stop ${stops.length + 1}`);
   };
   const addRegion = (regionId: string, name: string) => {
-    const region = workspace.regions.find((item) => item.id === regionId);
+    const region = regions.find((item) => item.id === regionId);
     if (!region) return;
     void add({ kind: 'rect', rect: region.rect }, name);
   };
@@ -63,9 +67,9 @@ export default function PresentationPanel() {
               <Plus size={12} /> Whole canvas
             </button>
           </div>
-          {workspace.regions.length > 0 && (
+          {regions.length > 0 && (
             <div className="presentation-regions">
-              {workspace.regions.map((region) => (
+              {regions.map((region) => (
                 <button key={region.id} type="button" onClick={() => addRegion(region.id, region.title)}>
                   <MapPinned size={11} /> {region.title}
                 </button>

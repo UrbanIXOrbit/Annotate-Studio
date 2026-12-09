@@ -2,7 +2,8 @@
 
 import React, { useMemo } from 'react';
 import { ChevronDown, ChevronRight, Crosshair, Pencil, Plus, X } from 'lucide-react';
-import { useActiveWorkspace, useCanvas, ZOOM_MAX, ZOOM_MIN } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { useCanvas, ZOOM_MAX, ZOOM_MIN, activeWorkspace } from '@/store/canvas';
 import type { Group } from '@/lib/groups';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { useSectionsPanel } from '@/store/sections-panel';
@@ -13,21 +14,24 @@ import { cn } from '@/lib/utils';
 export default function SectionPanel() {
   const open = useSectionsPanel((state) => state.open);
   const close = useSectionsPanel((state) => state.close);
-  const workspace = useActiveWorkspace();
+  const { groups, resources } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { groups: workspace.groups, resources: workspace.resources };
+  }));
   useLiveRectVersion();
   const viewport = useCanvas((state) => state.viewport);
   const selectedIds = useCanvas((state) => state.selectedIds);
 
   const sections = useMemo(
-    () => workspace.groups.filter((group) => group.section),
-    [workspace.groups],
+    () => groups.filter((group) => group.section),
+    [groups],
   );
 
   if (!open) return null;
 
   const jump = (section: Group) => {
     const boxes = section.members
-      .map((id) => workspace.resources.find((resource) => resource.id === id))
+      .map((id) => resources.find((resource) => resource.id === id))
       .filter((resource): resource is NonNullable<typeof resource> => !!resource && !resource.minimized)
       .map((resource) => getLiveRect(resource.id) ?? resource);
     if (boxes.length === 0) return;

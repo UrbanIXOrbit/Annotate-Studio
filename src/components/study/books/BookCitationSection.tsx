@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { AlertTriangle, BookMarked, Check, Copy, Globe, Loader2, Pencil, Save, Trash2 } from 'lucide-react';
 import { toast } from '@/store/toast';
 import { useBooks, type BookCitation, type CitationWorkType } from '@/store/books';
+import { useShallow } from 'zustand/react/shallow';
 import { CITATION_FIELDS, type CitationField } from '@/lib/citation-schema';
 import {
   citationGaps,
@@ -179,7 +180,7 @@ function Field({
 
 /** Citation panel for one book: generate from file + online, edit by hand, copy. */
 export function BookCitationSection({ fileId }: { fileId: string }) {
-  const { files, updateFile } = useBooks();
+  const { files, updateFile } = useBooks(useShallow((state) => ({ files: state.files, updateFile: state.updateFile })));
   const file = files[fileId];
 
   const [style, setStyle] = useState<CitationStyle>('apa');

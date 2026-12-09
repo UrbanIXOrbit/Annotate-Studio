@@ -4,6 +4,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, BookMarked, Check, Copy, Download, Eye, Loader2, RotateCw, X } from 'lucide-react';
 import { toast } from '@/store/toast';
 import { useBooks, type BookCitation, type BookFile } from '@/store/books';
+import { useShallow } from 'zustand/react/shallow';
 import { citationReview, extractCitationFromFile, findDuplicates, isCitationCapable, lookupByIsbn } from '@/lib/book-citations';
 import { EXPORT_FORMATS, renderBibliographyRich, renderExport, type CitationStyle, type ExportFormat } from '@/lib/citation-formats';
 import { saveExportedFile } from '@/lib/export-file';
@@ -37,7 +38,7 @@ const STATUS_LABEL: Record<RowStatus, string> = {
  * citation can be generated here or refined via the Add citation dialog.
  */
 export function CitationsDialog({ open, onClose, fileIds }: CitationsDialogProps) {
-  const { files, updateFile } = useBooks();
+  const { files, updateFile } = useBooks(useShallow((state) => ({ files: state.files, updateFile: state.updateFile })));
 
   const citatable = useMemo(
     () =>

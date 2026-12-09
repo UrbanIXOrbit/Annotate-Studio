@@ -8,6 +8,9 @@ import type { Group } from '@/lib/groups';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import EditCardDialog from './EditCardDialog';
 import { useCardLibrary, type LibraryGroupKind } from '@/store/card-library';
+import { useDebouncedInput } from '@/lib/use-debounced-value';
+import { useStudyScrollRef } from '@/lib/use-windowed-rows';
+import VirtualGrid from '@/components/ui/VirtualGrid';
 import { confirmDialog } from '@/store/dialogs';
 import type { CardTemplate } from '@/lib/canvas-extras';
 import { normalizePropertyValue, type CardProperty } from '@/lib/card-properties';
@@ -38,9 +41,10 @@ interface TileProps {
   onEdit: (id: string) => void;
   onDelete: (card: Resource) => void;
   draggable?: boolean;
+  measureRef?: (el: HTMLElement | null) => void;
 }
 
-function CardTile({ card, selected, onSelect, onEdit, onDelete, draggable }: TileProps) {
+function CardTile({ card, selected, onSelect, onEdit, onDelete, draggable, measureRef }: TileProps) {
   const menu = (event: React.MouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -59,6 +63,7 @@ function CardTile({ card, selected, onSelect, onEdit, onDelete, draggable }: Til
 
   return (
     <article
+      ref={measureRef}
       className={cn('lib-card', card.starred && 'lib-card-starred', selected && 'lib-card-selected')}
       style={{ '--card-accent': card.color ?? '#ffcd45' } as React.CSSProperties}
       onContextMenu={menu}
@@ -126,7 +131,10 @@ export default function CardLibraryTab() {
   const cards = useMemo(() => resources.filter((r) => r.type === 'card'), [resources]);
 
   const mode = useCardLibrary((state) => state.mode);
-  const query = useCardLibrary((state) => state.query);
+  const storedQuery = useCardLibrary((state) => state.query);
+  // The grid re-filters and re-sorts every card, so defer store writes until
+  // typing settles while keeping the field itself responsive.
+  const [queryText, setQueryText] = useDebouncedInput(storedQuery, (value) => useCardLibrary.getState().setQuery(value));
   const group = useCardLibrary((state) => state.groupBy);
   const sort = useCardLibrary((state) => state.sort);
   const starredOnly = useCardLibrary((state) => state.starredOnly);
@@ -194,7 +202,7 @@ export default function CardLibraryTab() {
     : [], [cards, groupName]);
 
   const filteredCards = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = storedQuery.trim().toLowerCase();
     const inGroup = groupFilter ? new Set(groups.find((g) => g.id === groupFilter)?.members ?? []) : null;
     return cards.filter((card) => {
       if (inGroup && !inGroup.has(card.id)) return false;
@@ -205,7 +213,7 @@ export default function CardLibraryTab() {
         ...(card.cardProps ?? []).flatMap((prop) => [prop.name, prop.value]),
       ].filter(Boolean).join(' ').toLowerCase().includes(needle);
     });
-  }, [cards, query, starredOnly, groupFilter, groups]);
+  }, [cards, storedQuery, starredOnly, groupFilter, groups]);
 
   const visible = useMemo(() => [...filteredCards].sort((a, b) => {
     if (sort === 'starred') return Number(!!b.starred) - Number(!!a.starred) || a.title.localeCompare(b.title);
@@ -236,7 +244,7 @@ export default function CardLibraryTab() {
   const starredCount = useMemo(() => cards.filter((card) => card.starred).length, [cards]);
   const sourceCount = useMemo(() => new Set(cards.map(sourceBook).filter((book) => book !== 'No source')).size, [cards]);
   const generatedCount = useMemo(() => groups.filter((item) => item.sourceProperty).length, [groups]);
-  const isFiltered = !!query.trim() || starredOnly || !!groupFilter;
+  const isFiltered = !!storedQuery.trim() || starredOnly || !!groupFilter;
 
   const deleteCard = async (card: Resource) => {
     const ok = await confirmDialog({
@@ -329,7 +337,7 @@ export default function CardLibraryTab() {
     useCanvas.getState().applyCardEdits(cardId, { cardProps });
   };
 
-  const tile = (card: Resource, draggable = false) => (
+  const tile = (card: Resource, draggable = false, measureRef?: (el: HTMLElement | null) => void) => (
     <CardTile
       key={card.id}
       card={card}
@@ -338,11 +346,22 @@ export default function CardLibraryTab() {
       onEdit={setEditingId}
       onDelete={deleteCard}
       draggable={draggable}
+      measureRef={measureRef}
     />
   );
+  const { anchorRef, scrollRef } = useStudyScrollRef();
+  const cardGridProps = {
+    keyOf: (card: Resource) => card.id,
+    renderItem: (card: Resource, measureRef?: (el: HTMLElement | null) => void) => tile(card, false, measureRef),
+    className: 'lib-card-grid',
+    scrollRef,
+    estimate: 162,
+    gap: 14,
+  };
 
   return (
     <div className="page card-library-page">
+      <div ref={anchorRef} />
       <header className="card-library-header">
         <div className="card-library-heading">
           <h2>Card Library</h2>
@@ -374,7 +393,7 @@ export default function CardLibraryTab() {
       <div className="card-library-toolbar">
         <div className="search-field">
           <Search size={14} />
-          <input className="input" value={query} onChange={(event) => useCardLibrary.getState().setQuery(event.target.value)} placeholder="Search cards…" aria-label="Search cards" />
+          <input className="input" value={queryText} onChange={(event) => setQueryText(event.target.value)} placeholder="Search cards…" aria-label="Search cards" />
         </div>
         <label className="lib-toolbar-field">
           <span>Sort</span>
@@ -542,7 +561,7 @@ export default function CardLibraryTab() {
         <div className="empty-state">
           <h2>No matching cards</h2>
           <p>Try a different search, or turn off the starred / group filter.</p>
-          <button type="button" className="btn btn-secondary" onClick={() => useCardLibrary.getState().clearFilters()}>
+          <button type="button" className="btn btn-secondary" onClick={() => { setQueryText(''); useCardLibrary.getState().clearFilters(); }}>
             Clear filters
           </button>
         </div>
@@ -606,7 +625,7 @@ export default function CardLibraryTab() {
                     </div>
                   </header>
                   {members.length > 0 ? (
-                    <div className="lib-card-grid">{members.map((card) => tile(card))}</div>
+                    <VirtualGrid items={members} {...cardGridProps} />
                   ) : (
                     <p className="lib-group-empty muted">No cards in this group match the current filters.</p>
                   )}
@@ -620,13 +639,13 @@ export default function CardLibraryTab() {
                   <strong className="lib-group-name">Ungrouped</strong>
                   <span className="lib-group-count">{ungrouped.length}</span>
                 </header>
-                <div className="lib-card-grid">{ungrouped.map((card) => tile(card))}</div>
+                <VirtualGrid items={ungrouped} {...cardGridProps} />
               </section>
             )}
           </div>
         </>
       ) : mode === 'cards' ? (
-        <div className="lib-card-grid">{visible.map((card) => tile(card))}</div>
+        <VirtualGrid items={visible} {...cardGridProps} />
       ) : (
         <>
           {groupName && sharedOptions.length === 0 && (

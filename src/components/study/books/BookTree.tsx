@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBooks } from '@/store/books';
 import { RowMenu } from './RowMenu';
 import { appConfirm } from '@/lib/ui-dialogs';
@@ -45,7 +46,24 @@ function FolderNode({ folderId, level }: { folderId: string; level: number }) {
     moveFolder,
     clipboard,
     pasteFromClipboard,
-  } = useBooks();
+  } = useBooks(useShallow((state) => ({
+    folders: state.folders,
+    activeProjectId: state.activeProjectId,
+    selectedFolderId: state.selectedFolderId,
+    setActiveProject: state.setActiveProject,
+    setSelectedFolder: state.setSelectedFolder,
+    toggleFolderCollapse: state.toggleFolderCollapse,
+    renameFolder: state.renameFolder,
+    deleteFolder: state.deleteFolder,
+    createFolder: state.createFolder,
+    getFolderChildren: state.getFolderChildren,
+    getFolderFileCount: state.getFolderFileCount,
+    moveFiles: state.moveFiles,
+    copyFiles: state.copyFiles,
+    moveFolder: state.moveFolder,
+    clipboard: state.clipboard,
+    pasteFromClipboard: state.pasteFromClipboard,
+  })));
 
   const folder = folders[folderId];
   const [editingName, setEditingName] = useState('');
@@ -317,7 +335,20 @@ function ProjectNode({
     moveFolder,
     clipboard,
     pasteFromClipboard,
-  } = useBooks();
+  } = useBooks(useShallow((state) => ({
+    projects: state.projects,
+    folders: state.folders,
+    activeProjectId: state.activeProjectId,
+    selectedFolderId: state.selectedFolderId,
+    setActiveProject: state.setActiveProject,
+    toggleProjectCollapse: state.toggleProjectCollapse,
+    createFolder: state.createFolder,
+    moveFiles: state.moveFiles,
+    copyFiles: state.copyFiles,
+    moveFolder: state.moveFolder,
+    clipboard: state.clipboard,
+    pasteFromClipboard: state.pasteFromClipboard,
+  })));
 
   const project = projects.find((p) => p.id === projectId);
   const [childName, setChildName] = useState('');
@@ -543,7 +574,14 @@ export function BookTree({ newProjectOpen, onNewProjectOpenChange }: BookTreePro
     updateProject,
     deleteProject,
     toggleProjectCollapse,
-  } = useBooks();
+  } = useBooks(useShallow((state) => ({
+    projects: state.projects,
+    activeProjectId: state.activeProjectId,
+    createProject: state.createProject,
+    updateProject: state.updateProject,
+    deleteProject: state.deleteProject,
+    toggleProjectCollapse: state.toggleProjectCollapse,
+  })));
   const [newProjectName, setNewProjectName] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');

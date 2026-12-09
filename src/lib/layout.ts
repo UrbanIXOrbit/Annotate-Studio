@@ -56,6 +56,31 @@ export interface DragPlan {
 const xOffsets = (box: Box) => [box.x, box.x + box.width / 2, box.x + box.width];
 const yOffsets = (box: Box) => [box.y, box.y + box.height / 2, box.y + box.height];
 
+/**
+ * Immutable geometry derived from the boxes being snapped against. A drag
+ * passes the same `others` array to every frame, so the offset arrays are built
+ * once here instead of four times per animation frame.
+ */
+export interface SnapTargets {
+  boxes: readonly Box[];
+  xValues: number[];
+  yValues: number[];
+}
+
+const snapTargets = new WeakMap<object, SnapTargets>();
+
+export function prepareSnapTargets(others: readonly Box[]): SnapTargets {
+  const cached = snapTargets.get(others);
+  if (cached) return cached;
+  const prepared: SnapTargets = {
+    boxes: others,
+    xValues: others.flatMap(xOffsets),
+    yValues: others.flatMap(yOffsets),
+  };
+  snapTargets.set(others, prepared);
+  return prepared;
+}
+
 /** How close (in world px) counts as "on" a line. Positions are whole pixels, so half a pixel covers odd widths. */
 const ON_LINE = 0.5;
 
@@ -81,7 +106,7 @@ const end = (box: Box, axis: Axis) => start(box, axis) + size(box, axis);
 const crossAxis = (axis: Axis): Axis => (axis === 'x' ? 'y' : 'x');
 
 /** The items sharing a row (for `axis` 'x') or a column ('y') with `box`, split into those before and after it. */
-function neighbours(box: Box, others: Box[], axis: Axis) {
+function neighbours(box: Box, others: readonly Box[], axis: Axis) {
   const cross = crossAxis(axis);
   const inLine = others.filter((o) => start(o, cross) < end(box, cross) && end(o, cross) > start(box, cross));
   const before = inLine.filter((o) => centre(o, axis) < centre(box, axis));
@@ -96,7 +121,7 @@ function neighbours(box: Box, others: Box[], axis: Axis) {
  * edges of the two nearest items in its row (or column), not between their centres, so items of
  * different widths still end up with visibly equal gaps. Null when it does not apply or is too far.
  */
-function equalGapDelta(box: Box, others: Box[], axis: Axis, distance: number): number | null {
+function equalGapDelta(box: Box, others: readonly Box[], axis: Axis, distance: number): number | null {
   const { before, after } = neighbours(box, others, axis);
   if (!before || !after) return null;
   const room = start(after, axis) - end(before, axis);
@@ -106,7 +131,7 @@ function equalGapDelta(box: Box, others: Box[], axis: Axis, distance: number): n
 }
 
 /** Alignment lines that hold for `box` as it stands: any edge or centre within half a pixel of another item's. */
-function alignmentGuides(box: Box, others: Box[]): Guide[] {
+function alignmentGuides(box: Box, targets: SnapTargets): Guide[] {
   const guides: Guide[] = [];
   const seen = new Set<string>();
   const check = (axis: Axis, mine: number[], theirs: number[]) => {
@@ -119,13 +144,13 @@ function alignmentGuides(box: Box, others: Box[]): Guide[] {
       }
     }
   };
-  check('x', xOffsets(box), others.flatMap(xOffsets));
-  check('y', yOffsets(box), others.flatMap(yOffsets));
+  check('x', xOffsets(box), targets.xValues);
+  check('y', yOffsets(box), targets.yValues);
   return guides;
 }
 
 /** Equal-gap markers that hold for `box` as it stands (both gaps at least a pixel and within a pixel of each other). */
-function spacingGuides(box: Box, others: Box[]): SpacingGuide[] {
+function spacingGuides(box: Box, others: readonly Box[]): SpacingGuide[] {
   const markers: SpacingGuide[] = [];
   for (const axis of ['x', 'y'] as const) {
     const { before, after } = neighbours(box, others, axis);
@@ -149,13 +174,14 @@ function spacingGuides(box: Box, others: Box[]): SpacingGuide[] {
  * marker shown is one the item really sits on. Pure, no store access.
  */
 export function snapMove(moving: Box, others: Box[], distance: number): DragPlan {
-  const alignX = closestDelta(xOffsets(moving), others.flatMap(xOffsets), distance);
-  const alignY = closestDelta(yOffsets(moving), others.flatMap(yOffsets), distance);
+  const targets = prepareSnapTargets(others);
+  const alignX = closestDelta(xOffsets(moving), targets.xValues, distance);
+  const alignY = closestDelta(yOffsets(moving), targets.yValues, distance);
   // Rows depend on where the item sits vertically, and columns on where it sits horizontally.
   const rowBox: Box = { ...moving, y: moving.y + (alignY ?? 0) };
   const columnBox: Box = { ...moving, x: moving.x + (alignX ?? 0) };
-  const gapX = equalGapDelta(rowBox, others, 'x', distance);
-  const gapY = equalGapDelta(columnBox, others, 'y', distance);
+  const gapX = equalGapDelta(rowBox, targets.boxes, 'x', distance);
+  const gapY = equalGapDelta(columnBox, targets.boxes, 'y', distance);
   const pick = (align: number | null, gap: number | null): number => {
     if (align === null) return gap ?? 0;
     if (gap === null) return align;
@@ -164,7 +190,7 @@ export function snapMove(moving: Box, others: Box[], distance: number): DragPlan
   const x = Math.round(moving.x + pick(alignX, gapX));
   const y = Math.round(moving.y + pick(alignY, gapY));
   const final: Box = { ...moving, x, y };
-  return { offsetX: x - moving.x, offsetY: y - moving.y, guides: alignmentGuides(final, others), spacing: spacingGuides(final, others) };
+  return { offsetX: x - moving.x, offsetY: y - moving.y, guides: alignmentGuides(final, targets), spacing: spacingGuides(final, targets.boxes) };
 }
 
 export interface DragModifiers {

@@ -4,11 +4,11 @@ import React from 'react';
 import { Layers3 } from 'lucide-react';
 import { stackChip } from '@/lib/stacks';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** Compact chips for collapsed stacks; a click fans the cards out or restacks them. */
 export default function StackLayer() {
-  const stacks = useActiveWorkspace().stacks;
+  const stacks = useCanvas((state) => activeWorkspace(state).stacks);
   if (stacks.length === 0) return null;
   return (
     <>

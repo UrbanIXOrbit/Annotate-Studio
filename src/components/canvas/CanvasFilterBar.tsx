@@ -4,8 +4,9 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronUp, Eye, EyeOff, Filter, ListFilter, X } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { filterFacets, isFilterActive, matchingIds, type CanvasFilter } from '@/lib/canvas-filter';
+import { useDebouncedInput } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { useFocus } from '@/store/focus';
 
 const TYPE_LABELS: Record<string, string> = {
@@ -54,8 +55,11 @@ export default function CanvasFilterBar() {
   const setFilter = useCanvas((state) => state.setFilter);
   const clearFilter = useCanvas((state) => state.clearFilter);
   const setFilterOpen = useCanvas((state) => state.setFilterOpen);
-  const workspace = useActiveWorkspace();
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const focusedId = useFocus((state) => state.focusedId);
+  // Text filtering scans every window, so only push to the shared filter once
+  // typing settles. The input itself still updates on every keystroke.
+  const [queryText, setQueryText] = useDebouncedInput(filter.query, (value) => setFilter({ query: value }));
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLButtonElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -69,16 +73,17 @@ export default function CanvasFilterBar() {
     return () => cancelAnimationFrame(frame);
   }, [open]);
 
-  const facets = useMemo(() => filterFacets(workspace.resources), [workspace.resources]);
+  const facets = useMemo(() => filterFacets(resources), [resources]);
   const activeCount = filter.tags.length + filter.statuses.length + filter.types.length;
   const matchCount = useMemo(() => {
-    const forced = new Set(workspace.resources.filter((resource) => resource.maximized || resource.id === focusedId).map((resource) => resource.id));
-    return matchingIds(workspace.resources, filter, forced).size;
-  }, [workspace.resources, filter, focusedId]);
+    const forced = new Set(resources.filter((resource) => resource.maximized || resource.id === focusedId).map((resource) => resource.id));
+    return matchingIds(resources, filter, forced).size;
+  }, [resources, filter, focusedId]);
 
   const toggle = (key: 'tags' | 'statuses' | 'types', value: string) => {
     const current = filter[key];
-    setFilter({ [key]: current.includes(value) ? current.filter((item) => item !== value) : [...current, value] } as Partial<CanvasFilter>);
+    // Carry any pending text along so toggling a facet cannot drop it.
+    setFilter({ query: queryText, [key]: current.includes(value) ? current.filter((item) => item !== value) : [...current, value] } as Partial<CanvasFilter>);
   };
 
   if (!open) return null;
@@ -89,11 +94,12 @@ export default function CanvasFilterBar() {
       <input
         ref={inputRef}
         className="canvas-filter-input"
-        value={filter.query}
-        onChange={(event) => setFilter({ query: event.target.value })}
+        value={queryText}
+        onChange={(event) => setQueryText(event.target.value)}
         onKeyDown={(event) => {
           if (event.key === 'Escape') {
             event.preventDefault();
+            setQueryText('');
             clearFilter();
           }
         }}
@@ -126,7 +132,7 @@ export default function CanvasFilterBar() {
       <button
         type="button"
         className={cn('canvas-filter-chip', filter.isolate && 'active')}
-        onClick={() => setFilter({ isolate: !filter.isolate })}
+        onClick={() => setFilter({ query: queryText, isolate: !filter.isolate })}
         aria-pressed={filter.isolate}
         title={filter.isolate ? 'Show all items again' : 'Hide every item that does not match'}
       >
@@ -134,10 +140,10 @@ export default function CanvasFilterBar() {
         Isolate
       </button>
       <span className="canvas-filter-count" aria-live="polite">
-        {isFilterActive(filter) ? `${matchCount} of ${workspace.resources.length} match` : `${workspace.resources.length} items`}
+        {isFilterActive(filter) ? `${matchCount} of ${resources.length} match` : `${resources.length} items`}
       </span>
       {isFilterActive(filter) && (
-        <button type="button" className="icon-btn icon-btn-sm" onClick={clearFilter} title="Clear filter" aria-label="Clear filter">
+        <button type="button" className="icon-btn icon-btn-sm" onClick={() => { setQueryText(''); clearFilter(); }} title="Clear filter" aria-label="Clear filter">
           <X size={13} />
         </button>
       )}

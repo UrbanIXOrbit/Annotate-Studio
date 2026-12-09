@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import { searchDocs, type SearchDoc, type SearchHit, type SearchKind } from '@/lib/global-search';
 import { openBookAtCfi, openPdfAtPage } from '@/lib/card-actions';
-import { isTauri, type StudyFile } from '@/lib/tauri-commands';
+import { isTauri, loadTextCache, saveTextCache, type StudyFile, type TextCacheEntry } from '@/lib/tauri-commands';
 import { isExternalPath, stripExtension } from '@/lib/utils';
 import { fileKey, useAnnotations, type AnnotationFile } from '@/store/annotations';
 import { useApp } from '@/store/app';
@@ -28,8 +28,8 @@ interface SearchState {
   setScope: (scope: SearchScope) => void;
 }
 
-/** Extracted document text, kept in memory only and keyed like the Annotations
- * store so a changed file is re-read and a deleted one is dropped. */
+/** Extracted document text, keyed like the Annotations store so a changed file
+ * is re-read and a deleted one is dropped. Mirrored to disk on desktop. */
 const cache = new Map<string, { key: string; doc: SearchDoc }>();
 const MAX_CACHED = 500;
 let chain: Promise<void> = Promise.resolve();
@@ -51,6 +51,57 @@ function setCache(path: string, key: string, doc: SearchDoc) {
 
 function withLower(doc: SearchDoc): SearchDoc {
   return { ...doc, searchText: doc.text.toLowerCase(), searchMeta: (doc.meta ?? '').toLowerCase() };
+}
+
+/* ---- Persistent text cache (desktop only) -------------------------------
+ * Extracting a PDF/EPUB is slow, so keep the extracted text on disk between
+ * launches. Entries carry the same fileKey the in-memory cache uses, so a
+ * changed or deleted file is re-read or dropped without a manual clear. */
+
+let persistedLoaded = false;
+let persistTimer: ReturnType<typeof setTimeout> | undefined;
+
+function serializeCache(): Record<string, TextCacheEntry> {
+  const out: Record<string, TextCacheEntry> = {};
+  for (const [path, entry] of cache) {
+    const { path: docPath, kind, title, text } = entry.doc;
+    // Tags/private notes are not stored: they are re-read from the scopes store
+    // on load so editing them does not require re-extracting the file.
+    out[path] = { key: entry.key, doc: { path: docPath, kind, title, text } };
+  }
+  return out;
+}
+
+function schedulePersist(): void {
+  if (!isTauri()) return;
+  if (persistTimer) clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => {
+    persistTimer = undefined;
+    void saveTextCache(serializeCache()).catch(() => undefined);
+  }, 600);
+}
+
+async function loadPersistedCache(): Promise<void> {
+  if (persistedLoaded || !isTauri()) return;
+  persistedLoaded = true;
+  try {
+    const stored = await loadTextCache();
+    if (!stored || typeof stored !== 'object') return;
+    for (const [path, entry] of Object.entries(stored)) {
+      if (!entry || typeof entry.key !== 'string' || !entry.doc || typeof entry.doc.text !== 'string') continue;
+      const doc = entry.doc;
+      const meta = fileMetaText(path);
+      setCache(path, entry.key, {
+        path,
+        kind: doc.kind as SearchKind,
+        title: typeof doc.title === 'string' ? doc.title : path,
+        text: doc.text,
+        ...(meta ? { meta } : {}),
+      });
+    }
+  } catch {
+    // A missing or unreadable cache is fine: extraction repopulates it.
+  }
 }
 
 /** Canvas windows that carry their own text (cards, web articles). */
@@ -165,16 +216,22 @@ function scanAnnotations() {
   void useAnnotations.getState().scan(scannable).then(() => computeHits());
 }
 
+/** Tags and the private file note are searchable alongside the content. */
+function fileMetaText(path: string): string | undefined {
+  const meta = useWorkspaceScopes.getState().get(currentWorkspace()).fileMeta[path];
+  if (!meta || (meta.tags.length === 0 && !meta.note)) return undefined;
+  return [...meta.tags, meta.note ?? ''].filter(Boolean).join(' ');
+}
+
 function buildDoc(file: StudyFile, text: string): SearchDoc {
   const kind: SearchKind = file.file_type === 'Pdf' ? 'pdf' : file.file_type === 'Book' ? 'book' : 'note';
-  const meta = useWorkspaceScopes.getState().get(currentWorkspace()).fileMeta[file.path];
+  const meta = fileMetaText(file.path);
   return {
     path: file.path,
     kind,
     title: stripExtension(file.name),
     text,
-    // Tags and the private file note are searchable alongside the content.
-    ...(meta && (meta.tags.length > 0 || meta.note) ? { meta: [...meta.tags, meta.note ?? ''].filter(Boolean).join(' ') } : {}),
+    ...(meta ? { meta } : {}),
   };
 }
 
@@ -211,6 +268,19 @@ async function runIndex() {
   const opened = new Set(
     workspaces.flatMap((workspace) => workspace.resources.map((resource) => resource.filePath).filter((path): path is string => !!path)),
   );
+
+  // Restore cached text before counting what needs extracting, then drop
+  // entries for files that are gone (or no longer on any canvas).
+  await loadPersistedCache();
+  const validPaths = new Set([...files.map((file) => file.path), ...opened]);
+  let pruned = false;
+  for (const path of [...cache.keys()]) {
+    if (!validPaths.has(path)) {
+      cache.delete(path);
+      pruned = true;
+    }
+  }
+
   const recent = Object.keys(useWorkspaceScopes.getState().get(currentWorkspace()).recentFiles);
   const rank = (path: string) => (opened.has(path) ? 0 : recent.includes(path) ? 1 : 2);
   const ordered = [...files].sort((a, b) => rank(a.path) - rank(b.path));
@@ -228,6 +298,8 @@ async function runIndex() {
   }
   indexed = true;
   useSearch.setState({ indexing: { done: pending, total: pending } });
+  // One write at the end of the pass, not one per file: the cache can be large.
+  if (done > 0 || pruned) schedulePersist();
   computeHits();
 }
 
@@ -240,6 +312,7 @@ function ensureIndex() {
 /** Drop one path from the text index (file deleted or renamed away). */
 export function forgetSearchPath(path: string): void {
   if (!cache.delete(path)) return;
+  schedulePersist();
   computeHits();
 }
 
@@ -248,9 +321,14 @@ export function invalidateSearchIndex(): void {
   indexed = false;
   // Prune first so a deleted file cannot keep showing up as a live hit.
   const valid = new Set(useLibrary.getState().files.map((file) => file.path));
+  let pruned = false;
   for (const path of [...cache.keys()]) {
-    if (!path.startsWith('resource:') && !valid.has(path)) cache.delete(path);
+    if (!path.startsWith('resource:') && !valid.has(path)) {
+      cache.delete(path);
+      pruned = true;
+    }
   }
+  if (pruned) schedulePersist();
   chain = chain.then(runIndex).catch(() => undefined);
   computeHits();
 }

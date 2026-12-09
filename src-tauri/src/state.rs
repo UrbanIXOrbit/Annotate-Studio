@@ -26,6 +26,8 @@ pub struct DataPaths {
     pub backups_dir: PathBuf,
     pub workspace_scopes: PathBuf,
     pub external_grants: PathBuf,
+    /// Persisted extracted text for search. Derived data: safe to regenerate.
+    pub text_cache: PathBuf,
 }
 
 impl DataPaths {
@@ -44,6 +46,7 @@ impl DataPaths {
             backups_dir: workspace.join("backups"),
             workspace_scopes: workspace.join("workspace-scopes.json"),
             external_grants: workspace.join("external-grants.json"),
+            text_cache: workspace.join("text-cache.json"),
         }
     }
 }

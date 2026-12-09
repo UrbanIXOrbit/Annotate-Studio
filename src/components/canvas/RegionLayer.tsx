@@ -5,7 +5,8 @@ import { ChevronDown, ChevronRight, Expand, MapPinned, X } from 'lucide-react';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { regionColor, regionDisplayRect, regionMembers, type Region, type RegionBox } from '@/lib/regions';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { useActiveWorkspace, useCanvas, activeWorkspace } from '@/store/canvas';
 
 const CORNERS = ['nw', 'ne', 'sw', 'se'] as const;
 type Corner = (typeof CORNERS)[number];
@@ -132,13 +133,15 @@ function RegionFrame({ region, boxes }: { region: Region; boxes: RegionBox[] }) 
 
 /** Named rectangles mapped onto the canvas, drawn under windows and connectors. */
 export default function RegionLayer() {
-  const workspace = useActiveWorkspace();
-  const regions = workspace.regions;
+  const { regions, resources } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { regions: workspace.regions, resources: workspace.resources };
+  }));
   const liveVersion = useLiveRectVersion();
-  const boxes = useMemo<RegionBox[]>(() => workspace.resources.map((resource) => ({
+  const boxes = useMemo<RegionBox[]>(() => resources.map((resource) => ({
     id: resource.id,
     ...(getLiveRect(resource.id) ?? resource),
-  })), [workspace.resources, liveVersion]);
+  })), [resources, liveVersion]);
   if (regions.length === 0) return null;
   return <>{regions.map((region) => <RegionFrame key={region.id} region={region} boxes={boxes} />)}</>;
 }

@@ -209,19 +209,17 @@ let modelCache: { key: string; model: GraphModel } | null = null;
 export function getGraphModel(): GraphModel {
   const state = useGraph.getState();
   const canvas = useCanvas.getState();
-  // Include card titles and live note text so new/renamed concepts and edits
-  // invalidate the cached model even without an explicit revision bump.
+  // Card titles and renames invalidate the model directly. Live note text is
+  // deliberately excluded: notes save on a debounce and `refreshPath` bumps
+  // the revision then, so keying on each keystroke would rebuild the whole
+  // graph on every character while a card window is mounted.
   const cardKey = canvas.workspaces
     .map((workspace) => workspace.resources
       .filter((resource) => resource.type === 'card' || resource.mindmap)
       .map((resource) => `${resource.id}:${resource.title}`)
       .join(','))
     .join('|');
-  const noteKey = Object.entries(useNotes.getState().buffers)
-    .filter(([, buffer]) => buffer.status === 'ready')
-    .map(([path, buffer]) => `${path}:${buffer.content.length}`)
-    .join(',');
-  const key = `${state.revision}|${canvas.activeWorkspaceId}|${cardKey}|${noteKey}`;
+  const key = `${state.revision}|${canvas.activeWorkspaceId}|${cardKey}`;
   if (modelCache?.key === key) return modelCache.model;
   const model = computeGraph();
   modelCache = { key, model };
@@ -232,6 +230,8 @@ export function computeGraph(): GraphModel {
   ensureIndex();
   const files = useLibrary.getState().files;
   const loaded = useLibrary.getState().loaded;
+  // One lookup table instead of `files.find` per doc and per edge endpoint.
+  const fileByPath = new Map(files.map((file) => [file.path, file]));
 
   const docs: LinkDoc[] = [
     ...[...cache.keys()].map((path) => {
@@ -271,7 +271,7 @@ export function computeGraph(): GraphModel {
       meta.set(doc.path, { title: doc.title, kind });
       continue;
     }
-    const file = files.find((candidate) => candidate.path === doc.path);
+    const file = fileByPath.get(doc.path);
     meta.set(doc.path, file ? { title: docTitle(file), kind: kindForFile(file) } : { title: doc.title, kind: 'other' });
   }
   // Every card is a graph node even with an empty body — its title can be a
@@ -287,7 +287,7 @@ export function computeGraph(): GraphModel {
   for (const edge of connectorEdges()) {
     for (const id of [edge.from, edge.to]) {
       if (meta.has(id)) continue;
-      const file = files.find((candidate) => candidate.path === id);
+      const file = fileByPath.get(id);
       if (file) {
         meta.set(id, { title: docTitle(file), kind: kindForFile(file) });
         continue;

@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlertTriangle,
   Copy,
@@ -30,6 +31,9 @@ import { Link2 } from 'lucide-react';
 import { setCurrentWorkspace } from '@/store/workspace-context';
 import { toast } from '@/store/toast';
 import { statExternalFile } from '@/lib/tauri-commands';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useStudyScrollRef } from '@/lib/use-windowed-rows';
+import VirtualList from '@/components/ui/VirtualList';
 import {
   KIND_GROUPS,
   buildReport,
@@ -66,7 +70,17 @@ const KIND_ICON: Record<AnnotationKind, React.ReactNode> = {
 
 const EXPORT_FORMATS: ExportFormat[] = ['md', 'docx', 'pdf'];
 
-function AnnotationRow({ entry, onOpen, concepts }: { entry: AnnotationEntry; onOpen: () => void; concepts: ReturnType<typeof collectConcepts> }) {
+function AnnotationRow({
+  entry,
+  onOpen,
+  matches,
+  measureRef,
+}: {
+  entry: AnnotationEntry;
+  onOpen: () => void;
+  matches: ReturnType<typeof findMentions>;
+  measureRef?: (el: HTMLElement | null) => void;
+}) {
   const copy = async () => {
     const text = [entry.text, entry.comment && (entry.text ? `Comment: ${entry.comment}` : entry.comment)].filter(Boolean).join('\n');
     if (!text) return;
@@ -74,12 +88,9 @@ function AnnotationRow({ entry, onOpen, concepts }: { entry: AnnotationEntry; on
   };
   const meta = [entry.author, entry.modified ? entry.modified.slice(0, 10) : ''].filter(Boolean).join(' · ');
   const isNote = !entry.text && entry.comment;
-  const matches = entry.text && concepts.length > 0
-    ? findMentions({ id: entry.id, text: entry.text }, concepts)
-    : [];
 
   return (
-    <article className="anno-item" style={{ '--anno-color': entry.color ?? 'var(--border-strong)' } as React.CSSProperties}>
+    <article ref={measureRef} className="anno-item" style={{ '--anno-color': entry.color ?? 'var(--border-strong)' } as React.CSSProperties}>
       <div className="anno-item-body">
         <div className="anno-item-head">
           <span className="anno-kind">
@@ -161,7 +172,13 @@ export default function AnnotationsTab() {
   const workspaceId = useCanvas((state) => state.activeWorkspaceId);
   const scope = useWorkspaceScopes((state) => state.scopes[workspaceId]);
   const setAnnotationView = useWorkspaceScopes((state) => state.setAnnotations);
-  const { books: activeBooks, scanning, progress, revision, scan } = useAnnotations();
+  const { books: activeBooks, scanning, progress, revision, scan } = useAnnotations(useShallow((state) => ({
+    books: state.books,
+    scanning: state.scanning,
+    progress: state.progress,
+    revision: state.revision,
+    scan: state.scan,
+  })));
   const allScopes = useWorkspaceScopes((state) => state.scopes);
   const books = allWorkspaces
     ? Object.assign({}, ...Object.values(allScopes).map((entry) => entry.books))
@@ -169,10 +186,13 @@ export default function AnnotationsTab() {
   // View state is per workspace; the annotation data itself stays global.
   const selected = scope?.annotations.selected ?? 'all';
   const groups = scope?.annotations.groups ?? ALL_GROUPS;
-  const query = scope?.annotations.query ?? '';
+  // Search text is transient: keep it in the component so typing never touches
+  // the persisted scopes store. Only the expensive filtering is debounced.
+  const [queryText, setQueryText] = useState('');
+  const settledQuery = useDebouncedValue(queryText, 150);
+  useEffect(() => { setQueryText(''); }, [workspaceId]);
   const hideEmpty = scope?.annotations.hideEmpty ?? true;
   const select = (value: string) => setAnnotationView(workspaceId, { selected: value });
-  const setQuery = (value: string) => setAnnotationView(workspaceId, { query: value });
   const toggleGroup = (id: KindGroup) => setAnnotationView(workspaceId, {
     groups: { ...groups, [id]: !groups[id] },
   });
@@ -218,7 +238,7 @@ export default function AnnotationsTab() {
     [rows, active],
   );
 
-  const filter = useMemo(() => ({ groups, query }), [groups, query]);
+  const filter = useMemo(() => ({ groups, query: settledQuery }), [groups, settledQuery]);
   const sections = useMemo(
     () =>
       scoped
@@ -241,8 +261,19 @@ export default function AnnotationsTab() {
     // Recompute when the canvas workspace data changes.
     [canvasWorkspaces],
   );
+  // Concept mentions are expensive (one scan per concept). Compute them once
+  // for the whole filtered set instead of once per rendered row.
+  const mentionMap = useMemo(() => {
+    const map = new Map<string, ReturnType<typeof findMentions>>();
+    if (conceptList.length === 0) return map;
+    for (const entry of scopeEntries) {
+      if (entry.text) map.set(entry.id, findMentions({ id: entry.id, text: entry.text }, conceptList));
+    }
+    return map;
+  }, [scopeEntries, conceptList]);
+  const { anchorRef, scrollRef } = useStudyScrollRef();
   const shown = sections.reduce((sum, section) => sum + section.pages.reduce((n, page) => n + page.entries.length, 0), 0);
-  const filtering = query.trim() !== '' || Object.values(groups).some((on) => !on);
+  const filtering = settledQuery.trim() !== '' || Object.values(groups).some((on) => !on);
   const waiting = rows.some((row) => row.state?.status === 'scanning' || !row.state);
   const activeTitle = active === 'all' ? 'All books' : (rows.find((row) => row.file.path === active)?.title ?? 'Annotations');
 
@@ -318,6 +349,7 @@ export default function AnnotationsTab() {
 
   return (
     <div className="page">
+      <div ref={anchorRef} />
       <header className="page-header">
         <div>
           <h1>Annotations</h1>
@@ -393,9 +425,9 @@ export default function AnnotationsTab() {
                 <Search size={15} />
                 <input
                   className="input"
-                  value={query}
+                  value={queryText}
                   placeholder="Search highlights, notes and comments…"
-                  onChange={(event) => setQuery(event.target.value)}
+                  onChange={(event) => setQueryText(event.target.value)}
                   dir="auto"
                 />
               </div>
@@ -448,11 +480,22 @@ export default function AnnotationsTab() {
                       <button type="button" className="anno-page-title" onClick={() => openGroup(book, group.entries)} title="Open this location" aria-label="Open this location">
                         {locationLabel(book, group.page)} <ExternalLink size={12} />
                       </button>
-                      <div className="anno-list">
-                        {group.entries.map((entry) => (
-                          <AnnotationRow key={entry.id} entry={entry} onOpen={() => openAnnotation(book, entry)} concepts={conceptList} />
-                        ))}
-                      </div>
+                      <VirtualList
+                        className="anno-list"
+                        items={group.entries}
+                        keyOf={(entry) => entry.id}
+                        scrollRef={scrollRef}
+                        estimate={96}
+                        gap={8}
+                        renderItem={(entry, measureRef) => (
+                          <AnnotationRow
+                            entry={entry}
+                            onOpen={() => openAnnotation(book, entry)}
+                            matches={mentionMap.get(entry.id) ?? []}
+                            measureRef={measureRef}
+                          />
+                        )}
+                      />
                     </div>
                   ))}
                 </section>

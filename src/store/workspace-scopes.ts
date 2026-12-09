@@ -165,7 +165,8 @@ function sanitizeScope(data: Record<string, unknown>, base: WorkspaceScope): Wor
       groups: Object.fromEntries(
         Object.keys(ALL_GROUPS).map((key) => [key, bool(groups[key], ALL_GROUPS[key as KindGroup])]),
       ) as Record<KindGroup, boolean>,
-      query: str(annotations.query, base.annotations.query),
+      // Search text is transient UI state; never restore it from disk.
+      query: '',
       hideEmpty: bool(annotations.hideEmpty, base.annotations.hideEmpty),
     },
     externalFiles: strList(data.externalFiles),

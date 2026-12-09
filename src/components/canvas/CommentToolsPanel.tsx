@@ -4,16 +4,16 @@ import React, { useRef, useState } from 'react';
 import { Link2, MapPin, MessageSquare } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** Just a trigger: place a comment on the canvas, optionally linked to an item. */
 export default function CommentToolsPanel() {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const workspace = useActiveWorkspace();
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const commentTool = useCanvas((state) => state.commentTool);
   const selectedId = useCanvas((state) => state.selectedId);
-  const cards = workspace.resources.filter((resource) => resource.type !== 'comment');
+  const cards = resources.filter((resource) => resource.type !== 'comment');
 
   const place = (linkedTo?: string) => {
     const id = useCanvas.getState().addComment(linkedTo ? { linkedTo } : {});

@@ -7,7 +7,8 @@ import { useRegionsPanel } from '@/store/regions-panel';
 import { categoryColor, FOLD_MODES, growToFit, regionColor, regionDisplayRect, regionMembers, type FoldMode, type Region } from '@/lib/regions';
 import { useLiveRectVersion } from '@/lib/live-rects';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas, ZOOM_MAX, ZOOM_MIN } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { useCanvas, ZOOM_MAX, ZOOM_MIN, activeWorkspace } from '@/store/canvas';
 
 const UNCATEGORISED = 'Uncategorised';
 
@@ -15,7 +16,10 @@ const UNCATEGORISED = 'Uncategorised';
 export default function RegionsPanel() {
   const open = useRegionsPanel((state) => state.open);
   const close = useRegionsPanel((state) => state.close);
-  const workspace = useActiveWorkspace();
+  const { regions, resources } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { regions: workspace.regions, resources: workspace.resources };
+  }));
   const viewport = useCanvas((state) => state.viewport);
   const regionTool = useCanvas((state) => state.regionTool);
   const drawCategory = useCanvas((state) => state.regionDrawCategory);
@@ -24,20 +28,20 @@ export default function RegionsPanel() {
 
   const grouped = useMemo(() => {
     const map = new Map<string, Region[]>();
-    for (const region of workspace.regions) {
+    for (const region of regions) {
       const key = region.category || UNCATEGORISED;
       map.set(key, [...(map.get(key) ?? []), region]);
     }
     return [...map.entries()].sort(([a], [b]) =>
       a === UNCATEGORISED ? 1 : b === UNCATEGORISED ? -1 : a.localeCompare(b));
-  }, [workspace.regions]);
+  }, [regions]);
   const categories = grouped.map(([name]) => name).filter((name) => name !== UNCATEGORISED);
 
   const boxes = useMemo(
-    () => workspace.resources.map((resource) => ({
+    () => resources.map((resource) => ({
       id: resource.id, x: resource.x, y: resource.y, width: resource.width, height: resource.height,
     })),
-    [workspace.resources],
+    [resources],
   );
 
   if (!open) return null;
@@ -79,7 +83,7 @@ export default function RegionsPanel() {
   };
 
   const fitRegion = (region: Region) => {
-    const grown = growToFit(region, boxes, workspace.regions);
+    const grown = growToFit(region, boxes, regions);
     if (grown) useCanvas.getState().updateRegion(region.id, { rect: grown });
   };
 
@@ -215,7 +219,7 @@ export default function RegionsPanel() {
             </section>
           );
         })}
-        {workspace.regions.length === 0 && <p className="regions-empty muted">No regions yet. Draw one on the canvas.</p>}
+        {regions.length === 0 && <p className="regions-empty muted">No regions yet. Draw one on the canvas.</p>}
       </div>
     </aside>
   );

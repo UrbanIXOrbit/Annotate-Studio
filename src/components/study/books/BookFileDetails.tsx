@@ -2,6 +2,7 @@
 
 import React, { useState } from 'react';
 import { useBooks } from '@/store/books';
+import { useShallow } from 'zustand/react/shallow';
 import { X, Tag, FileText, FileQuestion, Calendar, HardDrive, Pencil, Save, Plus, FolderOpen } from 'lucide-react';
 import { cn, formatBytes } from '@/lib/utils';
 import { errorMessage, revealExternalFile } from '@/lib/tauri-commands';
@@ -13,7 +14,7 @@ interface BookFileDetailsProps {
 }
 
 export function BookFileDetails({ fileId, onClose }: BookFileDetailsProps) {
-  const { files, missingFileIds, updateFile } = useBooks();
+  const { files, missingFileIds, updateFile } = useBooks(useShallow((state) => ({ files: state.files, missingFileIds: state.missingFileIds, updateFile: state.updateFile })));
   const file = files[fileId];
   const isMissing = missingFileIds.includes(fileId);
 

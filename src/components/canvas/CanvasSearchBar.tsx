@@ -3,8 +3,9 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
 import { searchDocs, type SearchHit } from '@/lib/global-search';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
-import { activeWorkspace, useActiveWorkspace, useCanvas, type Resource } from '@/store/canvas';
+import { activeWorkspace, useCanvas, type Resource } from '@/store/canvas';
 import { canvasSearchDocs, ensureSearchIndex, openSearchHit, useSearch } from '@/store/search';
 
 interface ResultGroup {
@@ -17,8 +18,13 @@ interface ResultGroup {
 /** Canvas-local full-text search across the documents and annotations on this board. */
 export default function CanvasSearchBar() {
   const open = useCanvas((state) => state.canvasSearchOpen);
-  const workspace = useActiveWorkspace();
+  // Only the id and resource list are needed; the whole workspace would change
+  // on every pan frame and re-run the search.
+  const workspaceId = useCanvas((state) => activeWorkspace(state).id);
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const [query, setQuery] = useState('');
+  // The input stays instant; searching the whole board waits for typing to settle.
+  const settledQuery = useDebouncedValue(query, 120);
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const indexing = useSearch((state) => state.indexing);
   const revision = indexing.done + indexing.total;
@@ -28,17 +34,17 @@ export default function CanvasSearchBar() {
   }, [open]);
 
   const results = useMemo(() => {
-    const needle = query.trim();
+    const needle = settledQuery.trim();
     if (!needle) return [];
-    const docs = canvasSearchDocs(activeWorkspace(useCanvas.getState()).id);
+    const docs = canvasSearchDocs(workspaceId);
     return searchDocs(docs, needle, Number.POSITIVE_INFINITY);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [query, workspace.id, workspace.resources, revision]);
+  }, [settledQuery, workspaceId, resources, revision]);
 
   const resourceFor = (hit: SearchHit): Resource | undefined => {
-    if (hit.resourceId) return workspace.resources.find((resource) => resource.id === hit.resourceId);
+    if (hit.resourceId) return resources.find((resource) => resource.id === hit.resourceId);
     if (hit.path.startsWith('resource:')) return undefined;
-    return workspace.resources.find((resource) => resource.filePath === hit.path);
+    return resources.find((resource) => resource.filePath === hit.path);
   };
 
   const groups = useMemo<ResultGroup[]>(() => {
@@ -57,15 +63,15 @@ export default function CanvasSearchBar() {
     }
     return [...map.values()].sort((a, b) => b.hits.length - a.hits.length || a.title.localeCompare(b.title));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, workspace.resources]);
+  }, [results, resources]);
 
   useEffect(() => {
-    useCanvas.getState().setCanvasSearchMatches(groups.map((group) => group.key).filter((key) => workspace.resources.some((resource) => resource.id === key)));
-  }, [groups, workspace.resources]);
+    useCanvas.getState().setCanvasSearchMatches(groups.map((group) => group.key).filter((key) => resources.some((resource) => resource.id === key)));
+  }, [groups, resources]);
 
   useEffect(() => {
     setExpanded(new Set());
-  }, [query, workspace.id]);
+  }, [settledQuery, workspaceId]);
 
   if (!open) return null;
 
@@ -88,7 +94,7 @@ export default function CanvasSearchBar() {
         dir="auto"
       />
       <span className="canvas-search-count" aria-live="polite">
-        {indexingNow ? `Reading ${indexing.done}/${indexing.total} files…` : query.trim() ? `${results.length} matches` : ''}
+        {indexingNow ? `Reading ${indexing.done}/${indexing.total} files…` : settledQuery.trim() ? `${results.length} matches` : ''}
       </span>
       <button type="button" className="icon-btn icon-btn-sm" onClick={() => {
         useCanvas.getState().setCanvasSearchOpen(false);
@@ -96,7 +102,7 @@ export default function CanvasSearchBar() {
       }} title="Close canvas search" aria-label="Close canvas search">
         <X size={13} />
       </button>
-      {query.trim() && results.length > 0 && (
+      {settledQuery.trim() && results.length > 0 && (
         <div className="canvas-search-results">
           {groups.map((group) => {
             const isOpen = expanded.has(group.key);

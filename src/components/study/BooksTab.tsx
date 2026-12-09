@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBooks, type BookProject } from '@/store/books';
 import { BookTree } from './books/BookTree';
 import { BookFileList } from './books/BookFileList';
@@ -8,6 +9,7 @@ import { BookFileDetails } from './books/BookFileDetails';
 import Dialog from '@/components/ui/Dialog';
 import { isTauri } from '@/lib/tauri-commands';
 import { Check, ChevronDown, FileStack, FolderSearch, HelpCircle, History, Plus, RotateCcw, Search, X } from 'lucide-react';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 
 /** Where a Books search looks: the viewed project, a hand-picked subset, or everything. */
@@ -210,8 +212,22 @@ function BooksShortcutsDialog({ open, onClose }: { open: boolean; onClose: () =>
 }
 
 export default function BooksTab() {
-  const { hydrated, hydrate, projects, files, activeProjectId, selectedFileIds, setSelectedFiles, undoStack, undoLast, undoTo } = useBooks();
+  const { hydrated, hydrate, projects, files, activeProjectId, selectedFileIds, setSelectedFiles, undoStack, undoLast, undoTo } = useBooks(useShallow((state) => ({
+    hydrated: state.hydrated,
+    hydrate: state.hydrate,
+    projects: state.projects,
+    files: state.files,
+    activeProjectId: state.activeProjectId,
+    selectedFileIds: state.selectedFileIds,
+    setSelectedFiles: state.setSelectedFiles,
+    undoStack: state.undoStack,
+    undoLast: state.undoLast,
+    undoTo: state.undoTo,
+  })));
   const [searchQuery, setSearchQuery] = useState('');
+  // searchFiles walks every project, so wait for typing to settle before
+  // handing the query down to the list.
+  const settledSearchQuery = useDebouncedValue(searchQuery, 150);
   const [searchScope, setSearchScope] = useState<BooksSearchScope>({ kind: 'active' });
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   /** Shortcut cheat-sheet modal (Help button or "?") */
@@ -495,7 +511,7 @@ export default function BooksTab() {
             <section className="books-panel">
               <BookFileList
                 projectId={activeProject.id}
-                searchQuery={searchQuery}
+                searchQuery={settledSearchQuery}
                 searchProjectIds={searchProjectIds}
               />
             </section>

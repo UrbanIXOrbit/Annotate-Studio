@@ -2,7 +2,8 @@
 
 import React, { useMemo } from 'react';
 import { BookOpen, FileText, Film, Headphones, Image as ImageIcon, LayoutDashboard, MessageSquare, Mic, Newspaper, NotebookPen, StickyNote, X } from 'lucide-react';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { useCanvas, activeWorkspace } from '@/store/canvas';
 
 const ICONS = {
   pdf: <FileText size={13} />,
@@ -19,8 +20,11 @@ const ICONS = {
 };
 
 export default function MinimizedDock() {
-  const workspace = useActiveWorkspace();
-  const minimized = useMemo(() => workspace.resources.filter((r) => r.minimized), [workspace.resources]);
+  const { resources } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { resources: workspace.resources };
+  }));
+  const minimized = useMemo(() => resources.filter((r) => r.minimized), [resources]);
   if (minimized.length === 0) return null;
   return (
     <div className="minimized-dock" data-canvas-ui onPointerDown={(event) => event.stopPropagation()} onDoubleClick={(event) => event.stopPropagation()}>

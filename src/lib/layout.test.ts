@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Box } from './connectors.ts';
-import { LAYOUT, planDragDelta, snapMove, snapResize, snapToUnit } from './layout.ts';
+import { LAYOUT, planDragDelta, prepareSnapTargets, snapMove, snapResize, snapToUnit } from './layout.ts';
 
 const box = (x: number, y: number, width = 100, height = 100): Box => ({ x, y, width, height });
 
@@ -15,6 +15,22 @@ test('snapToUnit rounds to the shared grid, or just to whole pixels', () => {
   assert.equal(snapToUnit(29, true), 20);
   assert.equal(snapToUnit(31, true), 40);
   assert.equal(snapToUnit(29.6, false), 30);
+});
+
+test('prepareSnapTargets reuses immutable geometry for the same box list', () => {
+  const others = [box(300, 0), box(600, 0)];
+  const prepared = prepareSnapTargets(others);
+  assert.equal(prepareSnapTargets(others), prepared);
+  assert.deepEqual(prepared.xValues, [300, 350, 400, 600, 650, 700]);
+  assert.deepEqual(prepared.yValues, [0, 50, 100, 0, 50, 100]);
+  // A different array gets its own snapshot.
+  assert.notEqual(prepareSnapTargets([...others]), prepared);
+});
+
+test('prepared targets give the same snap result as a raw box list', () => {
+  const others = [box(300, 0), box(600, 0)];
+  prepareSnapTargets(others);
+  assert.deepEqual(snapMove(box(196, 500), others, 8), snapMove(box(196, 500), [...others], 8));
 });
 
 test('snapMove lines an edge up with a neighbour and reports that line', () => {

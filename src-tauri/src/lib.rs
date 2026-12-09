@@ -183,6 +183,8 @@ pub fn run() {
             files::write_file_bytes,
             files::write_external_file_bytes,
             data::get_data_dir,
+            data::load_text_cache,
+            data::save_text_cache,
             data::load_workspace_scopes,
             data::save_workspace_scopes,
             data::load_canvas_state,

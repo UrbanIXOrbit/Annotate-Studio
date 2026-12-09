@@ -52,8 +52,10 @@ export const useAnnotations = create<AnnotationsStore>((set, get) => {
     const scanWorkspace = currentWorkspace();
     // Mutate a private snapshot so a workspace switch cannot mix book maps.
     let scanBooks: Record<string, BookState> = { ...get().books };
-    const commit = () => {
-      useWorkspaceScopes.getState().set(scanWorkspace, { books: scanBooks });
+    // Progress is shown from the in-memory store while scanning; the scopes
+    // saver writes the whole workspace map, so it must run once per scan, not
+    // once per status transition per file.
+    const publish = () => {
       if (currentWorkspace() === scanWorkspace) set({ books: { ...scanBooks } });
     };
     const scanned = files.filter((file) => file.file_type === 'Pdf' || file.file_type === 'Book');
@@ -61,7 +63,7 @@ export const useAnnotations = create<AnnotationsStore>((set, get) => {
     if (stale.length === 0) return;
 
     // The book you are looking at is scanned first so it fills in immediately.
-    const selected = get().selected;
+    const selected = useWorkspaceScopes.getState().scopes[scanWorkspace]?.annotations.selected ?? 'all';
     stale.sort((a, b) => Number(b.path === selected) - Number(a.path === selected));
 
     set({ scanning: true, progress: { done: 0, total: stale.length } });
@@ -73,14 +75,14 @@ export const useAnnotations = create<AnnotationsStore>((set, get) => {
         ...scanBooks,
         [file.path]: { key, status: 'scanning', data: scanBooks[file.path]?.data },
       };
-      commit();
+      publish();
       try {
         const data = file.file_type === 'Book' ? await scanBookFile(file) : await scanPdfFile(file);
         // A save landed while the scan was running: leave the key cleared so
         // the revision-triggered re-scan picks up the saved content.
         if ((generations.get(file.path) ?? 0) === generation) {
           scanBooks = { ...scanBooks, [file.path]: { key, status: 'done', data } };
-          commit();
+          publish();
         }
       } catch (error) {
         const message = error instanceof Error ? error.message : String(error);
@@ -94,12 +96,14 @@ export const useAnnotations = create<AnnotationsStore>((set, get) => {
             data: scanBooks[file.path]?.data,
           },
         };
-        commit();
+        publish();
       }
       done += 1;
       set({ progress: { done, total: stale.length } });
     }
     set({ scanning: false });
+    publish();
+    useWorkspaceScopes.getState().set(scanWorkspace, { books: scanBooks });
   }
 
   return {

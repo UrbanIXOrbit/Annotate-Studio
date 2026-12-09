@@ -45,6 +45,9 @@ import { openInboxSection } from '@/lib/scratch-actions';
 import ReportCompilerDialog from '@/components/study/ReportCompilerDialog';
 import { confirmDialog, promptDialog } from '@/store/dialogs';
 import type { FileType, StudyFile } from '@/lib/tauri-commands';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useStudyScrollRef } from '@/lib/use-windowed-rows';
+import VirtualGrid from '@/components/ui/VirtualGrid';
 import {
   createNewNote,
   deleteFile,
@@ -157,6 +160,8 @@ export default function LibraryTab() {
   const setView = useApp((state) => state.setView);
   const requestChat = useApp((state) => state.requestChat);
   const [query, setQuery] = useState('');
+  // Filtering and sorting the whole library is deferred until typing settles.
+  const settledQuery = useDebouncedValue(query, 150);
   const [filter, setFilter] = useState<Filter>('all');
   const [sort, setSort] = useState<Sort>('recent');
   const [tagFilter, setTagFilter] = useState<string[]>([]);
@@ -164,6 +169,7 @@ export default function LibraryTab() {
   const [activeCollectionId, setActiveCollectionId] = useState<string | null>(null);
   const [editingPath, setEditingPath] = useState<string | null>(null);
   const [compileOpen, setCompileOpen] = useState(false);
+  const { anchorRef, scrollRef } = useStudyScrollRef();
 
   useEffect(() => {
     void refresh();
@@ -175,11 +181,11 @@ export default function LibraryTab() {
     const types = FILTERS.find((f) => f.id === filter)?.types ?? [];
     return {
       ...(types.length > 0 ? { fileTypes: types } : {}),
-      ...(query.trim() ? { query: query.trim() } : {}),
+      ...(settledQuery.trim() ? { query: settledQuery.trim() } : {}),
       ...(tagFilter.length > 0 ? { tags: tagFilter } : {}),
       ...(starredOnly ? { starred: true } : {}),
     };
-  }, [filter, query, tagFilter, starredOnly]);
+  }, [filter, settledQuery, tagFilter, starredOnly]);
 
   const activeCollection = activeCollectionId ? collections.find((collection) => collection.id === activeCollectionId) ?? null : null;
 
@@ -213,7 +219,7 @@ export default function LibraryTab() {
 
   const tags = useMemo(() => allTags(fileMeta), [fileMeta]);
   const starredCount = useMemo(() => Object.values(fileMeta).filter((meta) => meta.starred).length, [fileMeta]);
-  const filtersActive = Boolean(query.trim()) || filter !== 'all' || tagFilter.length > 0 || starredOnly;
+  const filtersActive = Boolean(settledQuery.trim()) || filter !== 'all' || tagFilter.length > 0 || starredOnly;
 
   const applyCollection = (collection: SavedCollection) => {
     setActiveCollectionId(collection.id);
@@ -395,6 +401,7 @@ export default function LibraryTab() {
 
   return (
     <div className="page">
+      <div ref={anchorRef} />
       <header className="page-header">
         <div>
           <h1>Library</h1>
@@ -595,13 +602,16 @@ export default function LibraryTab() {
           )}
         </div>
       ) : (
-        <div className="library-grid">
-          {visible.map((file) => {
+        <VirtualGrid
+          items={visible}
+          keyOf={(file) => file.path}
+          renderItem={(file, measureRef) => {
             const meta = TYPE_META[file.file_type] ?? TYPE_META.Unknown;
             const fileMetaEntry = fileMeta[file.path];
             return (
               <div
                 key={file.path}
+                ref={measureRef}
                 className="file-card"
                 role="button"
                 tabIndex={0}
@@ -687,8 +697,12 @@ export default function LibraryTab() {
                 )}
               </div>
             );
-          })}
-        </div>
+          }}
+          className="library-grid"
+          scrollRef={scrollRef}
+          estimate={78}
+          gap={10}
+        />
       )}
 
       {compileOpen && <ReportCompilerDialog onClose={() => setCompileOpen(false)} />}

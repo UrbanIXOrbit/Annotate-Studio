@@ -49,7 +49,7 @@ import BoardSwitcher from './BoardSwitcher';
 import ActivityPanel from './ActivityPanel';
 import Popover from '@/components/ui/Popover';
 import { MenuList } from '@/components/ui/ContextMenu';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 import { useFocus } from '@/store/focus';
 import { useApp } from '@/store/app';
 import { useSettings } from '@/store/settings';
@@ -75,7 +75,7 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
   const sectionsOpen = useSectionsPanel((state) => state.open);
   const toggleSections = useSectionsPanel((state) => state.toggle);
   const updateSettings = useSettings((state) => state.update);
-  const resources = useActiveWorkspace().resources;
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const statusOptionList = useMemo(() => {
     const status = propertyColumns(resources).find((column) => column.name.toLowerCase() === 'status');
     return (status?.options ?? []).map((value, index) => ({ value, color: status?.colors[value] ?? SELECT_COLORS[index % SELECT_COLORS.length] }));
@@ -84,7 +84,7 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
     () => filterFacets(resources).tags.map((value, index) => ({ value, color: SELECT_COLORS[index % SELECT_COLORS.length] })),
     [resources],
   );
-  const hasGeneratedGroups = useActiveWorkspace().groups.some((group) => !!group.sourceProperty);
+  const hasGeneratedGroups = useCanvas((state) => activeWorkspace(state).groups.some((group) => !!group.sourceProperty));
 
   return (
     <>
@@ -158,7 +158,8 @@ function ArrangeMenu({ hasWindows }: { hasWindows: boolean }) {
 }
 
 function CanvasToolbar() {
-  const workspace = useActiveWorkspace();
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
+  const zoom = useCanvas((state) => activeWorkspace(state).view.zoom);
   const canUndo = useCanvas((state) => state.past.length > 0);
   const canRedo = useCanvas((state) => state.future.length > 0);
   const locked = useCanvas((state) => state.locked);
@@ -174,11 +175,10 @@ function CanvasToolbar() {
   const boardView = useCanvas((state) => state.boardView);
   const canvasSearchOpen = useCanvas((state) => state.canvasSearchOpen);
   const focused = useFocus((state) => state.focusedId !== null);
-  const zoom = workspace.view.zoom;
-  const frozen = locked || workspace.resources.some((r) => r.maximized);
+  const frozen = locked || resources.some((r) => r.maximized);
   // The table cannot show a full-screen window; restore it before switching.
-  const tableDisabled = workspace.resources.some((r) => r.maximized) || focused;
-  const hasWindows = workspace.resources.some((r) => !r.minimized);
+  const tableDisabled = resources.some((r) => r.maximized) || focused;
+  const hasWindows = resources.some((r) => !r.minimized);
   const canvas = useCanvas.getState;
   return (
     <div className="canvas-toolbar">

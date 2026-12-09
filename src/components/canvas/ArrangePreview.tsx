@@ -2,7 +2,8 @@
 
 import React from 'react';
 import { useArrangePreview } from '@/store/arrange-preview';
-import { useActiveWorkspace } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** Ghost outlines showing where the Arrange panel would put each selected
  * window, numbered by the chosen order. Rendered inside the transformed
@@ -11,9 +12,12 @@ import { useActiveWorkspace } from '@/store/canvas';
 export default function ArrangePreview() {
   const placement = useArrangePreview((state) => state.placement);
   const order = useArrangePreview((state) => state.order);
-  const workspace = useActiveWorkspace();
+  const { resources } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { resources: workspace.resources };
+  }));
   if (!placement) return null;
-  const byId = new Map(workspace.resources.map((resource) => [resource.id, resource]));
+  const byId = new Map(resources.map((resource) => [resource.id, resource]));
   const rank = new Map(order.map((id, index) => [id, index + 1]));
   return (
     <div className="arrange-ghosts" aria-hidden>

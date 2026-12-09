@@ -206,6 +206,17 @@ export async function writeExternalFileBytes(path: string, data: Uint8Array | Ar
 }
 
 export const getDataDir = () => call<string>('get_data_dir');
+
+/** Persisted search text. Only the raw fields are stored; derived lowercase
+ * fields are rebuilt when the cache is loaded. */
+export interface TextCacheEntry {
+  key: string;
+  doc: { path: string; kind: string; title: string; text: string; meta?: string };
+}
+export const loadTextCache = () => call<Record<string, TextCacheEntry> | null>('load_text_cache');
+export const saveTextCache = (cache: Record<string, TextCacheEntry>) =>
+  call<void>('save_text_cache', { cache });
+
 export const loadWorkspaceScopes = () => call<unknown>('load_workspace_scopes');
 export const saveWorkspaceScopes = (scopes: unknown) => call<void>('save_workspace_scopes', { scopes });
 export interface SavedExternalRecording {

@@ -1,7 +1,7 @@
 import { activeWorkspace, hiddenResourceIds, useCanvas } from '@/store/canvas';
 import { edgePanVelocity } from '@/lib/edge-pan';
 import { setLiveRect, setLiveRects } from '@/lib/live-rects';
-import { planDragDelta, snapToUnit } from '@/lib/layout';
+import { planDragDelta, prepareSnapTargets, snapToUnit } from '@/lib/layout';
 import { useAlignmentGuides } from '@/store/guides';
 import type { Connector } from '@/lib/connectors';
 
@@ -66,6 +66,8 @@ export function dragWindows(options: DragWindowsOptions): () => void {
   const others = workspace.resources.filter(
     (r) => !movedIds.has(r.id) && !r.minimized && !r.maximized && !hidden.has(r.id),
   );
+  // Build the snap geometry once, not on every pointer frame.
+  prepareSnapTargets(others);
   const frames = new Map(targets.map((r) => [r.id, document.querySelector<HTMLElement>(`[data-window-id="${r.id}"]`)]));
   const surface = handle.closest<HTMLElement>('[data-canvas-surface]');
   const view0 = workspace.view;

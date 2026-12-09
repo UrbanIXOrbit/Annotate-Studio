@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import { useBooks, type BookFile } from '@/store/books';
 import { RowMenu } from './RowMenu';
 import {
@@ -109,7 +110,19 @@ function FileRow({
     moveFolder,
     projects,
     folders,
-  } = useBooks();
+  } = useBooks(useShallow((state) => ({
+    updateFile: state.updateFile,
+    removeFiles: state.removeFiles,
+    selectedFileIds: state.selectedFileIds,
+    setSelectedFiles: state.setSelectedFiles,
+    copyToClipboard: state.copyToClipboard,
+    cutToClipboard: state.cutToClipboard,
+    moveFiles: state.moveFiles,
+    copyFiles: state.copyFiles,
+    moveFolder: state.moveFolder,
+    projects: state.projects,
+    folders: state.folders,
+  })));
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState('');
   /** What the row shows: the renamed display name, or the original import filename */
@@ -413,7 +426,29 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
     copyToClipboard,
     cutToClipboard,
     pasteFromClipboard,
-  } = useBooks();
+  } = useBooks(useShallow((state) => ({
+    projects: state.projects,
+    folders: state.folders,
+    files: state.files,
+    selectedFolderId: state.selectedFolderId,
+    selectedFileIds: state.selectedFileIds,
+    setSelectedFiles: state.setSelectedFiles,
+    toggleFileSelection: state.toggleFileSelection,
+    getProjectFiles: state.getProjectFiles,
+    searchFiles: state.searchFiles,
+    getFileLocation: state.getFileLocation,
+    importFiles: state.importFiles,
+    verifyLibrary: state.verifyLibrary,
+    missingFileIds: state.missingFileIds,
+    removeFiles: state.removeFiles,
+    moveFiles: state.moveFiles,
+    copyFiles: state.copyFiles,
+    moveFolder: state.moveFolder,
+    clipboard: state.clipboard,
+    copyToClipboard: state.copyToClipboard,
+    cutToClipboard: state.cutToClipboard,
+    pasteFromClipboard: state.pasteFromClipboard,
+  })));
 
   const [importing, setImporting] = useState(false);
   /** Path of a Zotero .bib file awaiting review in the import dialog */

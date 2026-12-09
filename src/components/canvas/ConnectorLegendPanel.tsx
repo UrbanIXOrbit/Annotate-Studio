@@ -5,25 +5,25 @@ import { GitBranch } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import { CONNECTOR_KINDS, type ConnectorKind } from '@/lib/connectors';
 import { cn } from '@/lib/utils';
-import { useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, useCanvas } from '@/store/canvas';
 
 /** Toolbar popover explaining typed arrows and letting you focus on one kind. */
 export default function ConnectorLegendPanel({ asToolbarButton = false }: { asToolbarButton?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const workspace = useActiveWorkspace();
+  const connectors = useCanvas((state) => activeWorkspace(state).connectors);
   const kindFilter = useCanvas((state) => state.connectorKindFilter);
   const setKindFilter = useCanvas((state) => state.setConnectorKindFilter);
 
   const counts = useMemo(() => {
     const result = new Map<ConnectorKind, number>();
-    for (const connector of workspace.connectors) {
+    for (const connector of connectors) {
       if (!connector.kind) continue;
       result.set(connector.kind, (result.get(connector.kind) ?? 0) + 1);
     }
     return result;
-  }, [workspace.connectors]);
-  const untyped = workspace.connectors.filter((connector) => !connector.kind).length;
+  }, [connectors]);
+  const untyped = connectors.filter((connector) => !connector.kind).length;
 
   return (
     <>

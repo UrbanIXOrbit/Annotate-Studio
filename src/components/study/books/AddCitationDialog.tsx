@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { FileText, Loader2, Search, Wand2 } from 'lucide-react';
 import { toast } from '@/store/toast';
 import { useBooks, type BookCitation } from '@/store/books';
+import { useShallow } from 'zustand/react/shallow';
 import {
   extractCitationFromFile,
   fallbackTitleFromFile,
@@ -50,7 +51,7 @@ interface AddCitationDialogProps {
  * The picked record is saved onto the book.
  */
 export function AddCitationDialog({ open, onClose, fileId }: AddCitationDialogProps) {
-  const { files, updateFile } = useBooks();
+  const { files, updateFile } = useBooks(useShallow((state) => ({ files: state.files, updateFile: state.updateFile })));
   const file = fileId ? files[fileId] : null;
 
   const [title, setTitle] = useState('');

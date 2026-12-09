@@ -2,7 +2,8 @@
 
 import React, { useEffect } from 'react';
 import { ArrowLeft, ArrowRight, X } from 'lucide-react';
-import { activeWorkspace, hiddenResourceIds, useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { useShallow } from 'zustand/react/shallow';
+import { activeWorkspace, hiddenResourceIds, useCanvas } from '@/store/canvas';
 import { getLiveRect } from '@/lib/live-rects';
 import { boundsOfBoxes, interpolateView, setInterpolationViewport, viewForRect, type TourBox } from '@/lib/presentation';
 
@@ -10,8 +11,11 @@ import { boundsOfBoxes, interpolateView, setInterpolationViewport, viewForRect, 
 export default function PresentationOverlay() {
   const presenting = useCanvas((state) => state.presentation);
   const viewport = useCanvas((state) => state.viewport);
-  const workspace = useActiveWorkspace();
-  const stop = workspace.presentationStops[presenting.index];
+  const { presentationStops } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return { presentationStops: workspace.presentationStops };
+  }));
+  const stop = presentationStops[presenting.index];
 
   useEffect(() => {
     if (!presenting.open || !stop) return;
@@ -72,7 +76,7 @@ export default function PresentationOverlay() {
   }, [presenting.open, presenting.index]);
 
   if (!presenting.open || !stop) return null;
-  const total = workspace.presentationStops.length;
+  const total = presentationStops.length;
   return (
     <div className="presentation-overlay" data-canvas-ui>
       <div className="presentation-progress">{presenting.index + 1} / {total}</div>
