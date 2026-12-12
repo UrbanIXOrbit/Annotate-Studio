@@ -3,6 +3,7 @@
 import React, { useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useBooks } from '@/store/books';
+import { toast } from '@/store/toast';
 import { RowMenu } from './RowMenu';
 import { appConfirm } from '@/lib/ui-dialogs';
 import {
@@ -84,7 +85,7 @@ function FolderNode({ folderId, level }: { folderId: string; level: number }) {
       if (payload.kind === 'files') {
         if (mode === 'copy') {
           const copied = copyFiles(payload.fileIds, folder.projectId, folderId);
-          if (copied === 0) alert('Those files are already in this folder.');
+          if (copied === 0) toast.info('Those files are already in this folder.');
         } else {
           moveFiles(payload.fileIds, folder.projectId, folderId);
         }
@@ -229,7 +230,7 @@ function FolderNode({ folderId, level }: { folderId: string; level: number }) {
                         icon: <ClipboardPaste size={14} />,
                         onClick: () => {
                           const count = pasteFromClipboard(folder.projectId, folderId);
-                          if (count === 0) alert('Those files are already in this folder.');
+                          if (count === 0) toast.info('Those files are already in this folder.');
                         },
                       },
                     ]
@@ -365,7 +366,7 @@ function ProjectNode({
       if (payload.kind === 'files') {
         if (mode === 'copy') {
           const copied = copyFiles(payload.fileIds, projectId, null);
-          if (copied === 0) alert('Those files are already in this project.');
+          if (copied === 0) toast.info('Those files are already in this project.');
         } else {
           moveFiles(payload.fileIds, projectId, null);
         }
@@ -499,7 +500,7 @@ function ProjectNode({
                         icon: <ClipboardPaste size={14} />,
                         onClick: () => {
                           const count = pasteFromClipboard(projectId, null);
-                          if (count === 0) alert('Those files are already in this project.');
+                          if (count === 0) toast.info('Those files are already in this project.');
                         },
                       },
                     ]

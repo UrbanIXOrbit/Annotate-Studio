@@ -62,6 +62,20 @@ function escapePattern(value: string): string {
   return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replace(/\s+/g, '\\s+');
 }
 
+/** Compiled whole-word patterns, shared across documents. Callers reset
+ * `lastIndex` before each scan because a global regex carries state. */
+const patternCache = new Map<string, RegExp>();
+
+function conceptPattern(key: string): RegExp {
+  let pattern = patternCache.get(key);
+  if (!pattern) {
+    pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(key)}(?![\\p{L}\\p{N}])`, 'giu');
+    if (patternCache.size > 4000) patternCache.clear();
+    patternCache.set(key, pattern);
+  }
+  return pattern;
+}
+
 /**
  * Find concept mentions in a document. Returns at most one edge per
  * (source, concept) pair so the graph stays readable.
@@ -72,10 +86,15 @@ export function findMentions(
 ): ConceptMention[] {
   const text = withoutCode(doc.text);
   if (!text.trim()) return [];
+  // One lowercase pass lets most concepts bail out with a substring check
+  // instead of running a regex over the whole document.
+  const lowered = text.toLowerCase();
   const results: ConceptMention[] = [];
   const claimed: Array<[number, number]> = [];
   for (const concept of concepts) {
-    const pattern = new RegExp(`(?<![\\p{L}\\p{N}])${escapePattern(concept.key)}(?![\\p{L}\\p{N}])`, 'giu');
+    if (!lowered.includes(concept.key.split(' ')[0])) continue;
+    const pattern = conceptPattern(concept.key);
+    pattern.lastIndex = 0;
     let match: RegExpExecArray | null;
     let found = false;
     while (!found && (match = pattern.exec(text)) !== null) {
@@ -86,6 +105,7 @@ export function findMentions(
       results.push({ from: doc.id, to: concept.id, label: match[0] });
       found = true;
     }
+    pattern.lastIndex = 0;
   }
   return results;
 }

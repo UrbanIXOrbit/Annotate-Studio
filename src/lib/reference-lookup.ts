@@ -221,9 +221,27 @@ async function viaDesktop<T>(url: string, parse: (body: string) => T): Promise<T
  * HTTP-status failures skip that fallback (same network, same result); a 404
  * means the source simply has no record, which is reported as such.
  */
+/** A stalled connection (offline, captive portal, silent server) must not
+ * hang a lookup forever: abort the webview request after this long so the
+ * desktop fallback in the catch block below actually gets its chance. */
+let fetchTimeoutMs = 15_000;
+
+/** Tests shorten the timeout instead of waiting 15 real seconds. */
+export function setFetchTimeoutMs(ms: number): void {
+  fetchTimeoutMs = ms;
+}
+
+function timeoutSignal(): AbortSignal {
+  if (typeof AbortSignal.timeout === 'function') return AbortSignal.timeout(fetchTimeoutMs);
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(new DOMException('Timed out', 'TimeoutError')), fetchTimeoutMs);
+  (timer as unknown as { unref?: () => void }).unref?.();
+  return controller.signal;
+}
+
 async function fetchJson(url: string): Promise<unknown> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: timeoutSignal() });
     if (response.status === 404) throw new NotFoundError();
     if (!response.ok) throw new CatalogueHttpError(response.status);
     return await response.json();
@@ -235,7 +253,7 @@ async function fetchJson(url: string): Promise<unknown> {
 
 async function fetchText(url: string): Promise<string> {
   try {
-    const response = await fetch(url);
+    const response = await fetch(url, { signal: timeoutSignal() });
     if (response.status === 404) throw new NotFoundError();
     if (!response.ok) throw new CatalogueHttpError(response.status);
     return await response.text();

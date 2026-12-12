@@ -6,7 +6,7 @@ import { LayoutDashboard,
 import Dialog from '@/components/ui/Dialog';
 import type { SearchHit, SearchKind } from '@/lib/global-search';
 import { cn } from '@/lib/utils';
-import { openSearchHit, useSearch, type SearchScope } from '@/store/search';
+import { openSearchHit, snippetForHit, useSearch, type SearchScope } from '@/store/search';
 
 const KIND_META: Record<SearchKind, { label: string; icon: React.ReactNode }> = {
   note: { label: 'Notes', icon: <StickyNote size={14} /> },
@@ -28,17 +28,19 @@ const SCOPES: Array<{ id: SearchScope; label: string }> = [
   { id: 'quote', label: 'Quotes' },
 ];
 
-/** Render the snippet with the matched ranges emphasised. */
+/** Render the snippet with the matched ranges emphasised. Snippets are built
+ * lazily for the rows on screen, not for every hit in the background. */
 function Snippet({ hit }: { hit: SearchHit }) {
-  if (hit.highlight.length === 0) return <>{hit.snippet}</>;
+  const { snippet, highlight } = snippetForHit(hit);
+  if (highlight.length === 0) return <>{snippet}</>;
   const parts: React.ReactNode[] = [];
   let cursor = 0;
-  for (const range of hit.highlight) {
-    if (range.start > cursor) parts.push(hit.snippet.slice(cursor, range.start));
-    parts.push(<mark key={`${range.start}-${range.end}`}>{hit.snippet.slice(range.start, range.end)}</mark>);
+  for (const range of highlight) {
+    if (range.start > cursor) parts.push(snippet.slice(cursor, range.start));
+    parts.push(<mark key={`${range.start}-${range.end}`}>{snippet.slice(range.start, range.end)}</mark>);
     cursor = Math.max(cursor, range.end);
   }
-  if (cursor < hit.snippet.length) parts.push(hit.snippet.slice(cursor));
+  if (cursor < snippet.length) parts.push(snippet.slice(cursor));
   return <>{parts}</>;
 }
 

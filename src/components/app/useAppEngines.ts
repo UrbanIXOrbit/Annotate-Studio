@@ -6,7 +6,7 @@ import { flushAll, hadWriteFailure, setSaveErrorReporter } from '@/lib/persist';
 import { notify } from '@/lib/notify';
 import { playChime } from '@/lib/sound';
 import { isEditableTarget, isModalOpen } from '@/lib/utils';
-import { VIEW_KEYS } from '@/lib/view-shortcuts';
+import { findBindingForEvent, viewForBinding } from '@/lib/shortcuts';
 import { migrateInlineNotes, registerExternalResources } from '@/lib/workspace-actions';
 import { useSearch } from '@/store/search';
 import { useApp } from '@/store/app';
@@ -194,33 +194,32 @@ export function useAppEngines() {
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === '?' && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        if (isModalOpen() || isEditableTarget(event.target)) return;
-        if (useApp.getState().currentView === 'books') return; // Books owns its own ? help
-        event.preventDefault();
-        openShortcuts();
-        return;
-      }
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey) return;
       if (isModalOpen() || isEditableTarget(event.target)) return;
-      const view = VIEW_KEYS[event.key];
+      const id = findBindingForEvent(event, useSettings.getState().shortcuts);
+      if (!id) return;
+      // Books keeps its own `?` help; every other bound action is ours.
+      if (id === 'action:help' && useApp.getState().currentView === 'books') return;
+      event.preventDefault();
+      const view = viewForBinding(id);
       if (view) {
-        event.preventDefault();
         useApp.getState().setView(view);
         return;
       }
-      const key = event.key.toLowerCase();
-      if (key === 'k') {
-        event.preventDefault();
+      if (id === 'action:search') {
         useSearch.getState().show();
         return;
       }
-      if (key === 'j') {
-        event.preventDefault();
+      if (id === 'action:assistant') {
         const app = useApp.getState();
         if (app.currentView !== 'canvas') app.setView('canvas');
         app.setChatOpen(!app.chatOpen || app.currentView !== 'canvas');
+        return;
       }
+      if (id === 'action:palette') {
+        useApp.getState().showPalette();
+        return;
+      }
+      if (id === 'action:help') openShortcuts();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);

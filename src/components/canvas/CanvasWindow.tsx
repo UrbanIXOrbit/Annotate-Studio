@@ -52,7 +52,7 @@ import { exportMindmap } from '@/lib/mindmap-export';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { promptDialog } from '@/store/dialogs';
 import { renameFile } from '@/lib/workspace-actions';
-import { baseName, copyText, cn, stripExtension, isEditableTarget } from '@/lib/utils';
+import { baseName, capturePointer, copyText, cn, releasePointer, stripExtension, isEditableTarget } from '@/lib/utils';
 import { setContentWindow } from '@/lib/window-keys';
 import { setLiveRect } from '@/lib/live-rects';
 import { dragWindows, linkedComponent } from '@/lib/drag-windows';
@@ -320,7 +320,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
     event.preventDefault();
     event.stopPropagation();
     const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
+    capturePointer(handle, event.pointerId);
     activate();
     const zoom = currentZoom();
     const start = { x: event.clientX, y: event.clientY };
@@ -418,11 +418,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
         e.stopImmediatePropagation();
         stop();
         restore();
-        try {
-          handle.releasePointerCapture(event.pointerId);
-        } catch {
-          // already released
-        }
+        releasePointer(handle, event.pointerId);
       } else if (e.key === 'Alt') {
         pointer.alt = e.altKey;
         update();
@@ -432,11 +428,7 @@ const CanvasWindowFrame = memo(function CanvasWindowFrame({ resource }: { resour
       if (finished) return;
       stop();
       restore();
-      try {
-        handle.releasePointerCapture(event.pointerId);
-      } catch {
-        // already released
-      }
+      releasePointer(handle, event.pointerId);
     };
     handle.addEventListener('pointermove', onMove);
     handle.addEventListener('pointerup', onEnd);

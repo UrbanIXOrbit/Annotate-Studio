@@ -75,7 +75,20 @@ export interface ExtractedPdfText {
   truncated: boolean;
 }
 
-export async function extractPdfText(bytes: Uint8Array, maxChars = 60_000): Promise<ExtractedPdfText> {
+export interface ExtractPdfOptions {
+  /** OCR pages without a usable text layer. Defaults to true. */
+  ocr?: boolean;
+  languages?: string;
+  signal?: AbortSignal;
+  /** Called as scanned pages are OCR'd: (pages OCR'd so far, total pages). */
+  onProgress?: (done: number, total: number) => void;
+}
+
+export async function extractPdfText(
+  bytes: Uint8Array,
+  maxChars = 60_000,
+  options: ExtractPdfOptions = {},
+): Promise<ExtractedPdfText> {
   const engine = await getPdfEngine();
   const content = bytes.slice().buffer as ArrayBuffer;
   const doc = await engine.openDocumentBuffer({ id: `extract-${uid()}`, content }).toPromise();
@@ -84,16 +97,66 @@ export async function extractPdfText(bytes: Uint8Array, maxChars = 60_000): Prom
     const parts: string[] = [];
     let length = 0;
     let pagesRead = 0;
+    let ocrDone = 0;
     const batchSize = 8;
+    const clean = (text: string) => text.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
+    const aborted = () => {
+      const error = new Error('OCR cancelled');
+      error.name = 'AbortError';
+      return error;
+    };
+    let ocrImageFn: ((source: Blob, opts?: { languages?: string; signal?: AbortSignal }) => Promise<string>) | null = null;
+    const ocrPage = async (index: number): Promise<string> => {
+      if (options.signal?.aborted) throw aborted();
+      const page = doc.pages[index];
+      if (!page) return '';
+      if (!ocrImageFn) {
+        ocrImageFn = (await import('./ocr')).ocrImage;
+      }
+      // ~300 DPI at print size: scale 4 ≈ 288 DPI on a 72dpi page box.
+      const blob = await engine.renderPage(doc, page, { scaleFactor: 4, imageType: 'image/png' }).toPromise();
+      const text = clean(await ocrImageFn(blob, { languages: options.languages, signal: options.signal }));
+      ocrDone += 1;
+      options.onProgress?.(ocrDone, pageCount);
+      return text;
+    };
     for (let start = 0; start < pageCount && length < maxChars; start += batchSize) {
+      if (options.signal?.aborted) throw aborted();
       const indexes = Array.from({ length: Math.min(batchSize, pageCount - start) }, (_, i) => start + i);
       const chunk = await engine.extractText(doc, indexes).toPromise();
-      const cleaned = chunk.replace(/[ \t]+\n/g, '\n').replace(/\n{3,}/g, '\n\n').trim();
-      if (cleaned) {
+      const cleaned = clean(chunk);
+      pagesRead = indexes[indexes.length - 1] + 1;
+      const nonSpace = cleaned.replace(/\s/g, '').length;
+      // Dense text batch: accept as-is (the fast path for ordinary PDFs).
+      if (nonSpace >= 20 && cleaned.length >= indexes.length * 120) {
         parts.push(cleaned);
         length += cleaned.length;
+        continue;
       }
-      pagesRead = indexes[indexes.length - 1] + 1;
+      // Sparse or empty batch: go page by page so only genuinely scanned
+      // pages are OCR'd; text-layer pages keep their extracted text.
+      const { pageNeedsOcr } = await import('./ocr');
+      for (const index of indexes) {
+        if (length >= maxChars) break;
+        if (options.signal?.aborted) throw aborted();
+        const pageText = clean(await engine.extractText(doc, [index]).toPromise());
+        let text = pageText;
+        if (options.ocr !== false && pageNeedsOcr(pageText)) {
+          try {
+            text = await ocrPage(index);
+          } catch (error) {
+            if (options.signal?.aborted) throw aborted();
+            text = '';
+          }
+        } else if (options.ocr !== false) {
+          ocrDone += 1;
+          options.onProgress?.(ocrDone, pageCount);
+        }
+        if (text) {
+          parts.push(text);
+          length += text.length;
+        }
+      }
     }
     const joined = parts.join('\n\n');
     const truncated = joined.length > maxChars || pagesRead < pageCount;

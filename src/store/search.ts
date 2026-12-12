@@ -1,5 +1,5 @@
 import { create } from 'zustand';
-import { searchDocs, type SearchDoc, type SearchHit, type SearchKind } from '@/lib/global-search';
+import { buildHit, foldForSearch, hitWithoutSnippet, scoreDocs, tokenize, type ScoredDoc, type SearchDoc, type SearchHit, type SearchKind } from '@/lib/global-search';
 import { openBookAtCfi, openPdfAtPage } from '@/lib/card-actions';
 import { isTauri, loadTextCache, saveTextCache, type StudyFile, type TextCacheEntry } from '@/lib/tauri-commands';
 import { isExternalPath, stripExtension } from '@/lib/utils';
@@ -12,6 +12,7 @@ import { useSettings } from '@/store/settings';
 import { useWorkspaceScopes } from '@/store/workspace-scopes';
 import { currentWorkspace } from '@/store/workspace-context';
 import { openFileOnCanvas, readDocumentText } from '@/lib/workspace-actions';
+import { deleteTextEntry, getTextEntry, setTextEntry, sharedTextEntries } from '@/lib/text-cache';
 
 export type SearchScope = 'all' | SearchKind;
 
@@ -28,29 +29,15 @@ interface SearchState {
   setScope: (scope: SearchScope) => void;
 }
 
-/** Extracted document text, keyed like the Annotations store so a changed file
- * is re-read and a deleted one is dropped. Mirrored to disk on desktop. */
-const cache = new Map<string, { key: string; doc: SearchDoc }>();
-const MAX_CACHED = 500;
+/** Extracted file text lives in the shared cache (src/lib/text-cache.ts),
+ * keyed like the Annotations store so a changed file is re-read and a deleted
+ * one is dropped. The graph store reads the same entries instead of holding a
+ * second copy of every note. Mirrored to disk on desktop. */
 let chain: Promise<void> = Promise.resolve();
 let indexed = false;
 
-function pruneCache() {
-  while (cache.size > MAX_CACHED) {
-    const oldest = cache.keys().next().value;
-    if (oldest === undefined) break;
-    cache.delete(oldest);
-  }
-}
-
-function setCache(path: string, key: string, doc: SearchDoc) {
-  cache.delete(path);
-  cache.set(path, { key, doc: withLower(doc) });
-  pruneCache();
-}
-
 function withLower(doc: SearchDoc): SearchDoc {
-  return { ...doc, searchText: doc.text.toLowerCase(), searchMeta: (doc.meta ?? '').toLowerCase() };
+  return { ...doc, searchText: foldForSearch(doc.text), searchMeta: foldForSearch(doc.meta ?? '') };
 }
 
 /* ---- Persistent text cache (desktop only) -------------------------------
@@ -63,11 +50,11 @@ let persistTimer: ReturnType<typeof setTimeout> | undefined;
 
 function serializeCache(): Record<string, TextCacheEntry> {
   const out: Record<string, TextCacheEntry> = {};
-  for (const [path, entry] of cache) {
-    const { path: docPath, kind, title, text } = entry.doc;
+  for (const [path, entry] of sharedTextEntries()) {
+    if (!entry.kind || !entry.title) continue;
     // Tags/private notes are not stored: they are re-read from the scopes store
     // on load so editing them does not require re-extracting the file.
-    out[path] = { key: entry.key, doc: { path: docPath, kind, title, text } };
+    out[path] = { key: entry.key, doc: { path, kind: entry.kind, title: entry.title, text: entry.text } };
   }
   return out;
 }
@@ -90,13 +77,9 @@ async function loadPersistedCache(): Promise<void> {
     for (const [path, entry] of Object.entries(stored)) {
       if (!entry || typeof entry.key !== 'string' || !entry.doc || typeof entry.doc.text !== 'string') continue;
       const doc = entry.doc;
-      const meta = fileMetaText(path);
-      setCache(path, entry.key, {
-        path,
-        kind: doc.kind as SearchKind,
+      setTextEntry(path, entry.key, doc.text, {
+        kind: doc.kind,
         title: typeof doc.title === 'string' ? doc.title : path,
-        text: doc.text,
-        ...(meta ? { meta } : {}),
       });
     }
   } catch {
@@ -169,24 +152,65 @@ function quoteDocs(paths?: ReadonlySet<string>): SearchDoc[] {
   });
 }
 
-/** Cached file documents, with live note buffers taking precedence. */
+/** Cached file documents, with live note buffers taking precedence. Search
+ * docs reference the shared entry's text/lowercase strings directly, and tags
+ * or private notes are read fresh from the scopes store each query. */
 function fileDocs(paths?: ReadonlySet<string>): SearchDoc[] {
   const buffers = useNotes.getState().buffers;
   const docs: SearchDoc[] = [];
-  for (const [path, entry] of cache) {
+  for (const [path, entry] of sharedTextEntries()) {
     if (paths && !paths.has(path)) continue;
+    if (!entry.kind || !entry.title) continue;
     const buffer = buffers[path];
-    const text = buffer && buffer.status === 'ready' ? buffer.content : entry.doc.text;
-    docs.push(text === entry.doc.text ? entry.doc : withLower({ ...entry.doc, text }));
+    const live = buffer && buffer.status === 'ready' && buffer.content !== entry.text ? buffer.content : null;
+    const meta = fileMetaText(path);
+    docs.push({
+      path,
+      kind: entry.kind as SearchKind,
+      title: entry.title,
+      text: live ?? entry.text,
+      searchText: live ? foldForSearch(live) : entry.lower,
+      ...(meta ? { meta, searchMeta: foldForSearch(meta) } : {}),
+    });
   }
   return docs;
+}
+
+/** Source documents behind hits whose snippets have not been built yet, plus
+ * the built snippets once a row is displayed. Weak keys let stale hits from a
+ * previous query be collected instead of lingering in the registry. */
+const hitSources = new WeakMap<SearchHit, ScoredDoc>();
+const hitTerms = new WeakMap<SearchHit, string[]>();
+const builtSnippets = new WeakMap<SearchHit, { snippet: string; highlight: SearchHit['highlight'] }>();
+
+/** Snippet for a displayed hit, built on first use and then cached. Falls back
+ * to whatever the hit already carries (e.g. hits built by other callers). */
+export function snippetForHit(hit: SearchHit): { snippet: string; highlight: SearchHit['highlight'] } {
+  const built = builtSnippets.get(hit);
+  if (built) return built;
+  const entry = hitSources.get(hit);
+  if (!entry) return { snippet: hit.snippet, highlight: hit.highlight };
+  const full = buildHit(entry, hitTerms.get(hit) ?? []);
+  const snippet = { snippet: full.snippet, highlight: full.highlight };
+  builtSnippets.set(hit, snippet);
+  return snippet;
 }
 
 function computeHits() {
   const { query, scope } = useSearch.getState();
   const docs = [...resourceDocs().map(withLower), ...fileDocs(), ...quoteDocs().map(withLower)];
   const filtered = scope === 'all' ? docs : docs.filter((doc) => doc.kind === scope);
-  useSearch.setState({ hits: searchDocs(filtered, query, Number.POSITIVE_INFINITY) });
+  // Score everything (cheap, exhaustive), but build snippets only for rows the
+  // dialog actually displays — see snippetForHit.
+  const terms = tokenize(query);
+  const scored = scoreDocs(filtered, query);
+  const hits = scored.map((entry) => {
+    const hit = hitWithoutSnippet(entry);
+    hitSources.set(hit, entry);
+    hitTerms.set(hit, terms);
+    return hit;
+  });
+  useSearch.setState({ hits });
 }
 
 /** Kick off the annotations scan so quote hits carry page/CFI locations. */
@@ -223,30 +247,22 @@ function fileMetaText(path: string): string | undefined {
   return [...meta.tags, meta.note ?? ''].filter(Boolean).join(' ');
 }
 
-function buildDoc(file: StudyFile, text: string): SearchDoc {
-  const kind: SearchKind = file.file_type === 'Pdf' ? 'pdf' : file.file_type === 'Book' ? 'book' : 'note';
-  const meta = fileMetaText(file.path);
-  return {
-    path: file.path,
-    kind,
-    title: stripExtension(file.name),
-    text,
-    ...(meta ? { meta } : {}),
-  };
+function searchKindFor(file: StudyFile): SearchKind {
+  return file.file_type === 'Pdf' ? 'pdf' : file.file_type === 'Book' ? 'book' : 'note';
 }
 
 /** Read one file's text and cache it. Skips files whose text is already current. */
 async function indexFile(file: StudyFile, done: number, total: number): Promise<boolean> {
   const searchable = file.file_type === 'Pdf' || file.file_type === 'Book' || file.file_type === 'Markdown' || file.file_type === 'Text';
   const key = fileKey({ ...file, isExternal: isExternalPath(file.path) });
-  const existing = cache.get(file.path);
+  const existing = getTextEntry(file.path);
   if (!searchable || (existing && existing.key === key)) return false;
   try {
     // Notes that are open are already in memory; readDocumentText would read
     // the file again, so take the buffer and let it fall back to the file.
     const buffer = useNotes.getState().buffers[file.path];
     const text = buffer && buffer.status === 'ready' ? buffer.content : (await readDocumentText(file.path, 120_000)).text;
-    setCache(file.path, key, buildDoc(file, text));
+    setTextEntry(file.path, key, text, { kind: searchKindFor(file), title: stripExtension(file.name) });
   } catch {
     // Unreadable files (gone, unsupported) are simply left out of the index.
   }
@@ -274,9 +290,9 @@ async function runIndex() {
   await loadPersistedCache();
   const validPaths = new Set([...files.map((file) => file.path), ...opened]);
   let pruned = false;
-  for (const path of [...cache.keys()]) {
+  for (const [path] of sharedTextEntries()) {
     if (!validPaths.has(path)) {
-      cache.delete(path);
+      deleteTextEntry(path);
       pruned = true;
     }
   }
@@ -286,7 +302,7 @@ async function runIndex() {
   const ordered = [...files].sort((a, b) => rank(a.path) - rank(b.path));
 
   const pending = ordered.filter((file) => {
-    const existing = cache.get(file.path);
+    const existing = getTextEntry(file.path);
     return !existing || existing.key !== fileKey({ ...file, isExternal: isExternalPath(file.path) });
   }).length;
   useSearch.setState({ indexing: { done: 0, total: pending } });
@@ -311,7 +327,9 @@ function ensureIndex() {
 
 /** Drop one path from the text index (file deleted or renamed away). */
 export function forgetSearchPath(path: string): void {
-  if (!cache.delete(path)) return;
+  // The shared entry may already be gone if the graph store forgot it first;
+  // recomputing hits regardless keeps this store's results correct either way.
+  deleteTextEntry(path);
   schedulePersist();
   computeHits();
 }
@@ -322,9 +340,9 @@ export function invalidateSearchIndex(): void {
   // Prune first so a deleted file cannot keep showing up as a live hit.
   const valid = new Set(useLibrary.getState().files.map((file) => file.path));
   let pruned = false;
-  for (const path of [...cache.keys()]) {
-    if (!path.startsWith('resource:') && !valid.has(path)) {
-      cache.delete(path);
+  for (const [path] of sharedTextEntries()) {
+    if (!valid.has(path)) {
+      deleteTextEntry(path);
       pruned = true;
     }
   }

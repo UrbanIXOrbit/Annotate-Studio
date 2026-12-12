@@ -6,8 +6,12 @@ import { createSaver } from '@/lib/persist';
 import { clamp, uid } from '@/lib/utils';
 import { normalizeTags, removeTagFromMetas, renameTagInMetas, type FileMeta, type SavedCollection } from '@/lib/library-metadata';
 import { sanitizeCardProperties, type CardProperty } from '@/lib/card-properties';
+import { DEFAULT_BINDINGS, isValidCombo } from '@/lib/shortcuts';
 
 export const THEME_IDS = ['white', 'black', 'sepia', 'gray', 'forest', 'ocean', 'lavender', 'rose'] as const;
+
+/** OCR languages with vendored data packs under public/ocr/lang. */
+export const OCR_LANGUAGES = ['eng', 'deu', 'fra', 'spa'] as const;
 export type ThemeMode = (typeof THEME_IDS)[number];
 
 export const POMODORO_SOUNDS = ['beep', 'bell', 'chime', 'digital', 'none'] as const;
@@ -45,6 +49,15 @@ export interface NoteClipSettings {
   lastNote: string;
   /** Also highlight the passage in the PDF when copying it to a note. */
   highlight: boolean;
+}
+
+export interface ZoteroSettings {
+  apiKey: string;
+  libraryId: string;
+  libraryType: 'user' | 'group';
+  lastSyncAt: number | null;
+  /** Last Zotero library version seen, for incremental `since` syncs. */
+  lastVersion: number;
 }
 
 export interface PersistedSettings {
@@ -92,6 +105,12 @@ export interface PersistedSettings {
   cardProperties: CardProperty[];
   /** Whether the one-time getting-started card has been dismissed. */
   firstRunSeen: boolean;
+  /** OCR language code for scanned pages/images; data pack must be vendored. */
+  ocrLanguage: string;
+  /** Zotero Web API sync configuration (API key stays on this device). */
+  zotero: ZoteroSettings;
+  /** User remaps; keys are action ids, values are normalized combos. */
+  shortcuts: Record<string, string>;
 }
 
 export const DEFAULT_SETTINGS: PersistedSettings = {
@@ -131,6 +150,9 @@ export const DEFAULT_SETTINGS: PersistedSettings = {
   collections: [],
   cardProperties: [],
   firstRunSeen: false,
+  ocrLanguage: 'eng',
+  zotero: { apiKey: '', libraryId: '', libraryType: 'user', lastSyncAt: null, lastVersion: 0 },
+  shortcuts: {},
 };
 
 interface SettingsStore extends PersistedSettings {
@@ -156,6 +178,10 @@ interface SettingsStore extends PersistedSettings {
   /** Drop metadata for a reference the user chose to forget. */
   removeFileMeta: (path: string) => void;
   dismissFirstRun: () => void;
+  /** Resolve an action's key combination, falling back to its default. */
+  getShortcut: (id: string) => string;
+  setShortcut: (id: string, combo: string) => void;
+  resetShortcuts: () => void;
   /** Functional updates so overlapping registrations cannot overwrite each other. */
   addExternalFile: (path: string) => void;
   removeExternalFile: (path: string) => void;
@@ -210,6 +236,23 @@ export async function applyScale(scale: number) {
     }
   }
   document.documentElement.style.setProperty('zoom', String(factor));
+}
+
+function sanitizeZotero(raw: unknown): ZoteroSettings {
+  const fallback: ZoteroSettings = { apiKey: '', libraryId: '', libraryType: 'user', lastSyncAt: null, lastVersion: 0 };
+  if (!raw || typeof raw !== 'object') return fallback;
+  const data = raw as Record<string, unknown>;
+  const str = (value: unknown) => (typeof value === 'string' ? value : '');
+  const lastVersion = typeof data.lastVersion === 'number' && Number.isFinite(data.lastVersion) && data.lastVersion > 0
+    ? Math.floor(data.lastVersion)
+    : 0;
+  return {
+    apiKey: str(data.apiKey),
+    libraryId: str(data.libraryId),
+    libraryType: data.libraryType === 'group' ? 'group' : 'user',
+    lastSyncAt: typeof data.lastSyncAt === 'number' && Number.isFinite(data.lastSyncAt) ? data.lastSyncAt : null,
+    lastVersion,
+  };
 }
 
 function sanitize(raw: unknown): PersistedSettings {
@@ -281,6 +324,11 @@ function sanitize(raw: unknown): PersistedSettings {
     collections: sanitizeCollections(data.collections),
     cardProperties: sanitizeCardProperties(data.cardProperties),
     firstRunSeen: bool(data.firstRunSeen, defaults.firstRunSeen),
+    ocrLanguage: typeof data.ocrLanguage === 'string' && (OCR_LANGUAGES as readonly string[]).includes(data.ocrLanguage)
+      ? data.ocrLanguage
+      : defaults.ocrLanguage,
+    zotero: sanitizeZotero(data.zotero),
+    shortcuts: sanitizeShortcuts(data.shortcuts),
   };
 }
 
@@ -343,6 +391,19 @@ function sanitizeCollections(raw: unknown): SavedCollection[] {
     .filter((item): item is SavedCollection => !!item);
 }
 
+/** Keep only known, usable bindings, with no two actions sharing one combo. */
+function sanitizeShortcuts(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object') return {};
+  const out: Record<string, string> = {};
+  const used = new Set<string>();
+  for (const [id, value] of Object.entries(raw as Record<string, unknown>)) {
+    if (!(id in DEFAULT_BINDINGS) || typeof value !== 'string' || !isValidCombo(value) || used.has(value)) continue;
+    used.add(value);
+    out[id] = value;
+  }
+  return out;
+}
+
 function snapshot(state: SettingsStore): PersistedSettings {
   return {
     theme: state.theme,
@@ -372,6 +433,9 @@ function snapshot(state: SettingsStore): PersistedSettings {
     collections: state.collections,
     cardProperties: state.cardProperties,
     firstRunSeen: state.firstRunSeen,
+    ocrLanguage: state.ocrLanguage,
+    zotero: state.zotero,
+    shortcuts: state.shortcuts,
   };
 }
 
@@ -491,6 +555,16 @@ export const useSettings = create<SettingsStore>((set, get) => ({
     scopes.set(id, { fileMeta });
   },
   dismissFirstRun: () => set({ firstRunSeen: true }),
+  getShortcut: (id) => get().shortcuts[id] ?? DEFAULT_BINDINGS[id] ?? '',
+  setShortcut: (id, combo) => {
+    if (!(id in DEFAULT_BINDINGS) || !isValidCombo(combo)) return;
+    const shortcuts = { ...get().shortcuts };
+    // Conflicts are reported by the settings UI; never silently steal a key.
+    if (Object.entries(shortcuts).some(([other, value]) => other !== id && value === combo)) return;
+    shortcuts[id] = combo;
+    set({ shortcuts });
+  },
+  resetShortcuts: () => set({ shortcuts: {} }),
   addExternalFile: (path) => {
     if (useWorkspaceScopes.getState().allWorkspaces) return;
     const id = currentWorkspace();

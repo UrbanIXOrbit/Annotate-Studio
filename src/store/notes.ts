@@ -1,6 +1,7 @@
 import { normalizeNewlines } from '@/lib/newlines.ts';
+import { nextSaveDelay } from '@/lib/save-schedule';
 import { create } from 'zustand';
-import { readExternalFileBytes, readNote, writeExternalFileBytes, writeTextFile } from '@/lib/tauri-commands';
+import { fileFingerprint, readExternalFileBytes, readNote, writeExternalFileBytes, writeTextFile } from '@/lib/tauri-commands';
 import { registerFlusher } from '@/lib/persist';
 import { isExternalPath } from '@/lib/utils';
 import { useLibrary } from './library';
@@ -16,6 +17,10 @@ export interface NoteBuffer {
   lineEnding: '\n' | '\r\n';
   /** Normalized content last seen on disk, used to detect external edits. */
   diskContent: string | null;
+  /** Content hash of the file on disk (Rust fingerprint), when available.
+   * Saving checks this first and only falls back to reading the whole file
+   * when no hash could be taken. */
+  diskHash: string | null;
   /** Disk changed since load/save while this buffer has unsaved edits. */
   conflict: boolean;
 }
@@ -30,6 +35,26 @@ function looksBinary(bytes: Uint8Array): boolean {
     0,
   );
   return control * 20 > sample.length;
+}
+
+/** Current content hash of a file, or null when unavailable (e.g. preview). */
+async function diskHash(path: string): Promise<string | null> {
+  try {
+    return (await fileFingerprint(path)).hash;
+  } catch {
+    return null;
+  }
+}
+
+/** Read a note from disk with a verified content hash: the hash is only kept
+ * when the file provably did not change between fingerprinting and reading. */
+async function readDiskNote(
+  path: string,
+): Promise<{ content: string; editable: boolean; hash: string | null }> {
+  const before = await diskHash(path);
+  const note = isExternalPath(path) ? await readExternalNote(path) : await readNote(path);
+  const after = before ? await diskHash(path) : null;
+  return { ...note, hash: before && before === after ? before : null };
 }
 
 async function readExternalNote(path: string): Promise<{ content: string; editable: boolean }> {
@@ -63,8 +88,8 @@ interface NotesStore {
   retrySave: (path: string) => Promise<void>;
 }
 
-const SAVE_DELAY = 700;
 const timers = new Map<string, ReturnType<typeof setTimeout>>();
+const firstUnsavedAt = new Map<string, number>();
 const inflight = new Map<string, Promise<void>>();
 const retryTimers = new Map<string, ReturnType<typeof setTimeout>>();
 const saveGenerations = new Map<string, number>();
@@ -107,12 +132,13 @@ export const useNotes = create<NotesStore>((set, get) => {
             editable: true,
             lineEnding: '\n',
             diskContent: null,
+            diskHash: null,
             conflict: false,
           },
         },
       }));
       try {
-        const note = isExternalPath(path) ? await readExternalNote(path) : await readNote(path);
+        const note = await readDiskNote(path);
         const current = get().buffers[path];
         if (!current || current.dirty || current.status !== 'loading') return;
         patch(path, {
@@ -122,6 +148,7 @@ export const useNotes = create<NotesStore>((set, get) => {
           status: 'ready',
           error: null,
           diskContent: normalizeNewlines(note.content),
+          diskHash: note.hash,
           conflict: false,
         });
       } catch (error) {
@@ -144,15 +171,18 @@ export const useNotes = create<NotesStore>((set, get) => {
       const current = get().buffers[path];
       if (!current || !current.editable || current.content === content) return;
       patch(path, { content, dirty: true, status: 'ready' });
+      const now = Date.now();
+      if (!firstUnsavedAt.has(path)) firstUnsavedAt.set(path, now);
       const timer = timers.get(path);
       if (timer) clearTimeout(timer);
-      timers.set(path, setTimeout(() => void get().save(path), SAVE_DELAY));
+      timers.set(path, setTimeout(() => void get().save(path), nextSaveDelay(firstUnsavedAt.get(path)!, now)));
     },
     save: async (path) => {
       clearRetryTimer(path);
       const timer = timers.get(path);
       if (timer) clearTimeout(timer);
       timers.delete(path);
+      firstUnsavedAt.delete(path);
       const previous = inflight.get(path);
       if (previous) await previous.catch(() => {});
       const generation = saveGenerations.get(path) ?? 0;
@@ -160,8 +190,25 @@ export const useNotes = create<NotesStore>((set, get) => {
       if (!buffer || !buffer.dirty || !buffer.editable || buffer.conflict) return;
       const content = buffer.content;
       // Detect a sync client or external editor changing the file underneath
-      // us. A blind write here would silently destroy those changes.
-      if (buffer.diskContent !== null) {
+      // us. A blind write here would silently destroy those changes. Prefer
+      // the content hash (no full read into the editor); fall back to reading
+      // and comparing the whole file when no hash is available.
+      let checked = false;
+      if (buffer.diskHash) {
+        const current = await diskHash(path);
+        if (current !== null) {
+          if (current !== buffer.diskHash) {
+            patch(path, {
+              saving: false,
+              conflict: true,
+              error: 'This note changed on disk while it was open.',
+            });
+            return;
+          }
+          checked = true;
+        }
+      }
+      if (!checked && buffer.diskContent !== null) {
         try {
           const disk = isExternalPath(path) ? await readExternalNote(path) : await readNote(path);
           if (normalizeNewlines(disk.content) !== buffer.diskContent) {
@@ -185,7 +232,7 @@ export const useNotes = create<NotesStore>((set, get) => {
         ? writeExternalFileBytes(path, new TextEncoder().encode(payload)).then(() => undefined)
         : writeTextFile(path, payload)
       )
-        .then((file) => {
+        .then(async (file) => {
           // The file may have been deleted or renamed while the write was in
           // flight; adding it back to the library would resurrect it.
           if ((saveGenerations.get(path) ?? 0) !== generation) return;
@@ -196,6 +243,7 @@ export const useNotes = create<NotesStore>((set, get) => {
             savedAt: Date.now(),
             error: null,
             diskContent: content,
+            diskHash: await diskHash(path),
             conflict: false,
           });
           clearRetry(path);
@@ -242,8 +290,10 @@ export const useNotes = create<NotesStore>((set, get) => {
         return { buffers: next };
       });
       if (get().buffers[newPath]?.dirty) {
-        timers.set(newPath, setTimeout(() => void get().save(newPath), SAVE_DELAY));
+        if (!firstUnsavedAt.has(newPath)) firstUnsavedAt.set(newPath, firstUnsavedAt.get(oldPath) ?? Date.now());
+        timers.set(newPath, setTimeout(() => void get().save(newPath), nextSaveDelay(firstUnsavedAt.get(newPath)!, Date.now())));
       }
+      firstUnsavedAt.delete(oldPath);
       // The link index is path-keyed: forget the old path, index the new one.
       void import('./graph')
         .then((graph) => {
@@ -255,7 +305,7 @@ export const useNotes = create<NotesStore>((set, get) => {
     reset: (path, content) => {
       const current = get().buffers[path];
       if (!current || current.dirty) return;
-      patch(path, { content: normalizeNewlines(content), status: 'ready', error: null, diskContent: normalizeNewlines(content), conflict: false });
+      patch(path, { content: normalizeNewlines(content), status: 'ready', error: null, diskContent: normalizeNewlines(content), diskHash: null, conflict: false });
     },
     retrySave: async (path) => {
       clearRetry(path);
@@ -267,7 +317,7 @@ export const useNotes = create<NotesStore>((set, get) => {
       if (!buffer || !buffer.conflict) return;
       if (choice === 'disk') {
         try {
-          const disk = isExternalPath(path) ? await readExternalNote(path) : await readNote(path);
+          const disk = await readDiskNote(path);
           const content = normalizeNewlines(disk.content);
           patch(path, {
             content,
@@ -276,6 +326,7 @@ export const useNotes = create<NotesStore>((set, get) => {
             conflict: false,
             error: null,
             diskContent: content,
+            diskHash: disk.hash,
             lineEnding: disk.content.includes('\r\n') ? '\r\n' : '\n',
             editable: disk.editable,
           });
@@ -288,18 +339,21 @@ export const useNotes = create<NotesStore>((set, get) => {
       // in ONE read. If that read fails, stay in conflict — save() would read
       // again and could either re-raise the conflict or clobber unknown bytes.
       let diskContent: string;
+      let diskHashValue: string | null;
       try {
-        const disk = isExternalPath(path) ? await readExternalNote(path) : await readNote(path);
+        const disk = await readDiskNote(path);
         diskContent = normalizeNewlines(disk.content);
+        diskHashValue = disk.hash;
       } catch (error) {
         patch(path, { error: `Could not read the note on disk: ${error instanceof Error ? error.message : String(error)}` });
         return;
       }
-      patch(path, { conflict: false, error: null, diskContent });
+      patch(path, { conflict: false, error: null, diskContent, diskHash: diskHashValue });
       await get().save(path);
     },
 
     invalidate: (path) => {
+      firstUnsavedAt.delete(path);
       saveGenerations.set(path, (saveGenerations.get(path) ?? 0) + 1);
       clearRetry(path);
       const timer = timers.get(path);

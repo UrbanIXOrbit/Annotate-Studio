@@ -1,6 +1,7 @@
 'use client';
 
 import type React from 'react';
+import { capturePointer } from '@/lib/utils';
 import type { InboxLane } from '@/lib/inbox-board';
 
 /**
@@ -293,11 +294,7 @@ export function beginInboxDrag(event: React.PointerEvent<HTMLElement>, options: 
   if (actor || event.button !== 0 || event.ctrlKey || event.metaKey) return;
   if (isInboxDragBlocked(event.target)) return;
   const source = event.currentTarget;
-  try {
-    source.setPointerCapture(event.pointerId);
-  } catch {
-    // Capture is a convenience; the window listeners track the pointer anyway.
-  }
+  capturePointer(source, event.pointerId);
   actor = {
     ...options,
     source,

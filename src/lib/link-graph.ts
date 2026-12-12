@@ -192,7 +192,11 @@ export function graphLayout(
     });
   });
 
-  const weightOf = (id: string) => Math.max(1, nodes.find((node) => node.id === id)?.weight ?? 1);
+  // Weights are looked up for every pair in every iteration, so build the map
+  // once instead of scanning the node list per pair (that made layout cubic).
+  const weights = new Map(nodes.map((node) => [node.id, Math.max(1, node.weight ?? 1)]));
+  const weightOf = (id: string) => weights.get(id) ?? 1;
+  const ids = [...positions.keys()];
   const pairs: Array<[string, string]> = [];
   const adjacency = new Map<string, string[]>();
   for (const edge of edges) {
@@ -206,34 +210,66 @@ export function graphLayout(
     adjacency.set(edge.to, back);
   }
 
+  // Repulsion is O(nodes²) per iteration; large graphs get fewer passes and a
+  // spatial grid (below) so opening the graph stays instant. Small graphs
+  // keep the exact all-pairs behaviour.
+  const effectiveIterations = nodes.length > 800 ? Math.min(iterations, 60)
+    : nodes.length > 400 ? Math.min(iterations, 100)
+    : iterations;
   const k = Math.sqrt((width * height) / Math.max(1, nodes.length)); // ideal distance
-  for (let step = 0; step < iterations; step += 1) {
-    const cooling = 1 - step / iterations;
+  for (let step = 0; step < effectiveIterations; step += 1) {
+    const cooling = 1 - step / effectiveIterations;
     const displacement = new Map<string, Point>();
     const bump = (id: string, x: number, y: number) => {
       const current = displacement.get(id) ?? { x: 0, y: 0 };
       displacement.set(id, { x: current.x + x, y: current.y + y });
     };
+    const repelPair = (i: number, j: number) => {
+      const a = positions.get(ids[i])!;
+      const b = positions.get(ids[j])!;
+      let dx = a.x - b.x;
+      let dy = a.y - b.y;
+      let distance = Math.hypot(dx, dy);
+      if (distance < 0.01) {
+        dx = random() - 0.5;
+        dy = random() - 0.5;
+        distance = Math.hypot(dx, dy) || 0.01;
+      }
+      const force = ((weightOf(ids[i]) + weightOf(ids[j])) * k * k) / (distance * distance);
+      const fx = (dx / distance) * force;
+      const fy = (dy / distance) * force;
+      bump(ids[i], fx, fy);
+      bump(ids[j], -fx, -fy);
+    };
 
-    // Repulsion between every pair.
-    const ids = [...positions.keys()];
-    for (let i = 0; i < ids.length; i += 1) {
-      for (let j = i + 1; j < ids.length; j += 1) {
-        const a = positions.get(ids[i])!;
-        const b = positions.get(ids[j])!;
-        let dx = a.x - b.x;
-        let dy = a.y - b.y;
-        let distance = Math.hypot(dx, dy);
-        if (distance < 0.01) {
-          dx = random() - 0.5;
-          dy = random() - 0.5;
-          distance = Math.hypot(dx, dy) || 0.01;
+    if (ids.length > 600) {
+      // Neighbourhood repulsion via a spatial grid: only pairs in the same or
+      // adjacent cells can be close enough to matter at this scale.
+      const cell = Math.max(8, k);
+      const grid = new Map<string, number[]>();
+      ids.forEach((id, index) => {
+        const point = positions.get(id)!;
+        const key = `${Math.floor(point.x / cell)},${Math.floor(point.y / cell)}`;
+        const bucket = grid.get(key) ?? [];
+        bucket.push(index);
+        grid.set(key, bucket);
+      });
+      for (let i = 0; i < ids.length; i += 1) {
+        const point = positions.get(ids[i])!;
+        const cx = Math.floor(point.x / cell);
+        const cy = Math.floor(point.y / cell);
+        for (let gx = cx - 1; gx <= cx + 1; gx += 1) {
+          for (let gy = cy - 1; gy <= cy + 1; gy += 1) {
+            for (const j of grid.get(`${gx},${gy}`) ?? []) {
+              if (j > i) repelPair(i, j);
+            }
+          }
         }
-        const force = ((weightOf(ids[i]) + weightOf(ids[j])) * k * k) / (distance * distance);
-        const fx = (dx / distance) * force;
-        const fy = (dy / distance) * force;
-        bump(ids[i], fx, fy);
-        bump(ids[j], -fx, -fy);
+      }
+    } else {
+      // Repulsion between every pair.
+      for (let i = 0; i < ids.length; i += 1) {
+        for (let j = i + 1; j < ids.length; j += 1) repelPair(i, j);
       }
     }
 

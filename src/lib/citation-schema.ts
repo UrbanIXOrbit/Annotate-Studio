@@ -36,6 +36,7 @@ export const CITATION_SOURCE_NAMES = [
   'pubmed',
   'semanticscholar',
   'arxiv',
+  'zotero',
 ] as const;
 
 export type CitationSourceName = (typeof CITATION_SOURCE_NAMES)[number];

@@ -15,6 +15,7 @@ import { useNotes } from '@/store/notes';
 import { openFileOnCanvas, readDocumentText } from '@/lib/workspace-actions';
 import { collectConcepts, findMentions, type ConceptMention } from '@/lib/auto-links';
 import { useApp } from '@/store/app';
+import { deleteTextEntry, getTextEntry, setTextEntry, sharedTextEntries } from '@/lib/text-cache';
 
 /* ---------- Node identity ---------- */
 
@@ -66,23 +67,31 @@ interface GraphState {
 
 /* ---------- Index machinery (same pattern as the search store) ---------- */
 
-const cache = new Map<string, { key: string; doc: LinkDoc; links: string[] }>();
+/* File text itself lives in the shared cache (src/lib/text-cache.ts), shared
+ * with the search store. This store keeps only the parsed wiki-link targets
+ * per path — small arrays beside the one copy of the text. */
+const linksCache = new Map<string, { text: string; links: string[] }>();
 const MAX_CACHED = 500;
 let chain: Promise<void> = Promise.resolve();
 let indexed = false;
 
-function pruneCache() {
-  while (cache.size > MAX_CACHED) {
-    const oldest = cache.keys().next().value;
+function linksFor(path: string, text: string): string[] {
+  const cached = linksCache.get(path);
+  if (cached && cached.text === text) return cached.links;
+  const links = extractLinks(text);
+  linksCache.delete(path);
+  linksCache.set(path, { text, links });
+  while (linksCache.size > MAX_CACHED) {
+    const oldest = linksCache.keys().next().value;
     if (oldest === undefined) break;
-    cache.delete(oldest);
+    linksCache.delete(oldest);
   }
+  return links;
 }
 
 function setCache(path: string, key: string, doc: LinkDoc) {
-  cache.delete(path);
-  cache.set(path, { key, doc, links: extractLinks(doc.markdown) });
-  pruneCache();
+  setTextEntry(path, key, doc.markdown, { kind: 'note', title: doc.title });
+  linksFor(path, doc.markdown);
 }
 
 function linkable(file: StudyFile): boolean {
@@ -97,8 +106,12 @@ function docTitle(file: StudyFile): string {
 async function indexFile(file: StudyFile, done: number, total: number): Promise<boolean> {
   if (!linkable(file)) return false;
   const key = fileKey({ ...file, isExternal: isExternalPath(file.path) });
-  const existing = cache.get(file.path);
-  if (existing && existing.key === key) return false;
+  const existing = getTextEntry(file.path);
+  if (existing && existing.key === key) {
+    // Text already extracted (e.g. by the search index) — just ensure links.
+    linksFor(file.path, existing.text);
+    return false;
+  }
   try {
     const buffer = useNotes.getState().buffers[file.path];
     const markdown = buffer && buffer.status === 'ready' ? buffer.content : (await readDocumentText(file.path, 120_000)).text;
@@ -119,7 +132,7 @@ async function runIndex() {
   const files = library.loaded ? library.files : await library.refresh();
   const notes = files.filter(linkable);
   const pending = notes.filter((file) => {
-    const existing = cache.get(file.path);
+    const existing = getTextEntry(file.path);
     return !existing || existing.key !== fileKey({ ...file, isExternal: isExternalPath(file.path) });
   }).length;
   useGraph.setState({ indexing: { done: 0, total: pending } });
@@ -142,9 +155,10 @@ function ensureIndex() {
 function docFor(path: string, markdown: string): LinkDoc {
   const buffer = useNotes.getState().buffers[path];
   const text = buffer && buffer.status === 'ready' ? buffer.content : markdown;
-  const entry = cache.get(path);
-  const links = entry && entry.doc.markdown === text ? entry.links : undefined;
-  return { path, title: entry?.doc.title ?? path, markdown: text, links };
+  const entry = getTextEntry(path);
+  const cached = linksCache.get(path);
+  const links = cached && cached.text === text ? cached.links : undefined;
+  return { path, title: entry?.title ?? path, markdown: text, links };
 }
 
 /** Cards and articles across all workspaces, keyed as resource nodes. */
@@ -205,6 +219,30 @@ function kindForFile(file: StudyFile): GraphKind {
  */
 let modelCache: { key: string; model: GraphModel } | null = null;
 
+/** Mentions per document, keyed by its exact text and the concept set. A model
+ * rebuild usually touches one edited doc (or none), so unchanged documents
+ * skip the per-concept scan entirely. */
+const mentionCache = new Map<string, { text: string; signature: string; mentions: ConceptMention[] }>();
+const MAX_MENTION_CACHE = 500;
+
+function mentionsForDoc(doc: LinkDoc, concepts: ReturnType<typeof collectConcepts>, signature: string): ConceptMention[] {
+  const cached = mentionCache.get(doc.path);
+  if (cached && cached.text === doc.markdown && cached.signature === signature) {
+    mentionCache.delete(doc.path);
+    mentionCache.set(doc.path, cached);
+    return cached.mentions;
+  }
+  const mentions = findMentions({ id: doc.path, text: doc.markdown }, concepts);
+  mentionCache.delete(doc.path);
+  mentionCache.set(doc.path, { text: doc.markdown, signature, mentions });
+  while (mentionCache.size > MAX_MENTION_CACHE) {
+    const oldest = mentionCache.keys().next().value;
+    if (oldest === undefined) break;
+    mentionCache.delete(oldest);
+  }
+  return mentions;
+}
+
 /** One graph computation per revision/workspace, shared by all note windows. */
 export function getGraphModel(): GraphModel {
   const state = useGraph.getState();
@@ -234,10 +272,9 @@ export function computeGraph(): GraphModel {
   const fileByPath = new Map(files.map((file) => [file.path, file]));
 
   const docs: LinkDoc[] = [
-    ...[...cache.keys()].map((path) => {
-      const entry = cache.get(path)!;
-      return docFor(path, entry.doc.markdown);
-    }),
+    ...sharedTextEntries()
+      .filter(([, entry]) => entry.kind === 'note')
+      .map(([path, entry]) => docFor(path, entry.text)),
     ...resourceDocs(),
   ];
 
@@ -258,9 +295,10 @@ export function computeGraph(): GraphModel {
         .map((resource) => ({ id: resourceNodeId(workspace.id, resource), title: resource.title })),
     ).slice(0, 2000),
   );
+  const conceptSignature = concepts.map((concept) => `${concept.id}\u0000${concept.key}`).join('\n');
   const autoMentions: ConceptMention[] = concepts.length === 0
     ? []
-    : docs.flatMap((doc) => findMentions({ id: doc.path, text: doc.markdown }, concepts))
+    : docs.flatMap((doc) => mentionsForDoc(doc, concepts, conceptSignature))
         .filter((mention) => mention.from !== mention.to);
 
   // Node metadata: kind + title for every node that ends up in the graph.
@@ -374,17 +412,22 @@ export const useGraph = create<GraphState>((set) => ({
 export function invalidateLibraryIndex(): void {
   indexed = false;
   const valid = new Set(useLibrary.getState().files.map((file) => file.path));
-  for (const path of [...cache.keys()]) {
-    // Resource nodes (cards/articles) are not library files.
-    if (!path.startsWith('res:') && !valid.has(path)) cache.delete(path);
+  for (const [path] of sharedTextEntries()) {
+    if (!valid.has(path)) deleteTextEntry(path);
+  }
+  for (const path of [...linksCache.keys()]) {
+    if (!valid.has(path)) linksCache.delete(path);
   }
   useGraph.setState((state) => ({ revision: state.revision + 1 }));
 }
 
 /** Drop a path from the index (file deleted or moved) and bump the revision. */
 export function forgetPath(path: string) {
-  if (!cache.has(path)) return;
-  cache.delete(path);
+  // The shared entry may already be gone if the search store forgot it first.
+  const had = getTextEntry(path) !== undefined || linksCache.has(path);
+  if (!had) return;
+  deleteTextEntry(path);
+  linksCache.delete(path);
   useGraph.setState((state) => ({ revision: state.revision + 1 }));
 }
 

@@ -243,12 +243,43 @@ export function normalizeLinkTarget(value: string): string {
   return stripKnownExtension(value.trim().split('|')[0].split('#')[0].trim()).toLowerCase();
 }
 
+interface LinkFileIndex {
+  byName: Map<string, StudyFile>;
+  byStem: Map<string, Array<{ file: StudyFile; index: number }>>;
+}
+
+/** Name indexes keyed by the files array itself: the graph resolves many links
+ * per rebuild, so scanning every file per link was quadratic. Store arrays are
+ * replaced on refresh, which keys a fresh index and lets the old one be GC'd. */
+const linkFileIndexes = new WeakMap<StudyFile[], LinkFileIndex>();
+
+function linkFileIndex(files: StudyFile[]): LinkFileIndex {
+  const cached = linkFileIndexes.get(files);
+  if (cached) return cached;
+  const byName = new Map<string, StudyFile>();
+  const byStem = new Map<string, Array<{ file: StudyFile; index: number }>>();
+  files.forEach((file, index) => {
+    const name = file.name.toLowerCase();
+    if (!byName.has(name)) byName.set(name, file);
+    const stem = stripKnownExtension(file.name).toLowerCase();
+    const list = byStem.get(stem) ?? [];
+    list.push({ file, index });
+    byStem.set(stem, list);
+  });
+  const built = { byName, byStem };
+  linkFileIndexes.set(files, built);
+  return built;
+}
+
 export function resolveWikiLink(files: StudyFile[], target: string): StudyFile | undefined {
   const wanted = normalizeLinkTarget(target);
   if (!wanted) return undefined;
-  const exact = files.find((file) => file.name.toLowerCase() === target.trim().toLowerCase());
+  const index = linkFileIndex(files);
+  const exact = index.byName.get(target.trim().toLowerCase());
   if (exact) return exact;
-  const names = new Set([wanted, sanitizeLinkName(wanted)]);
-  const byStem = files.filter((file) => names.has(stripKnownExtension(file.name).toLowerCase()));
-  return byStem.find((file) => file.file_type === 'Markdown') ?? byStem[0];
+  const candidates = [
+    ...(index.byStem.get(wanted) ?? []),
+    ...(index.byStem.get(sanitizeLinkName(wanted)) ?? []),
+  ].sort((a, b) => a.index - b.index);
+  return candidates.find((candidate) => candidate.file.file_type === 'Markdown')?.file ?? candidates[0]?.file;
 }

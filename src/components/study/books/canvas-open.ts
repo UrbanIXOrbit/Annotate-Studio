@@ -1,6 +1,7 @@
 import type { BookFile } from '@/store/books';
 import { useCanvas } from '@/store/canvas';
 import { useApp } from '@/store/app';
+import { toast } from '@/store/toast';
 import { BOOK_EXTENSIONS, IMAGE_EXTENSIONS, NOTE_EXTENSIONS } from '@/lib/workspace-actions';
 
 /**
@@ -24,7 +25,7 @@ export async function openBookFileOnCanvas(file: BookFile): Promise<void> {
   }
 
   if (!type) {
-    alert('This file type cannot be opened on the canvas. Only PDFs, e-books, images, and text notes are supported.');
+    toast.warning('Cannot open this file type on the canvas', 'Only PDFs, e-books, images, and text notes are supported.');
     return;
   }
 
@@ -33,6 +34,6 @@ export async function openBookFileOnCanvas(file: BookFile): Promise<void> {
     canvas.openResource({ type, title: label, filePath: file.filePath }, { isExternal: true });
     useApp.getState().setView('canvas');
   } catch (error) {
-    alert(`Failed to open file on canvas: ${error}`);
+    toast.error('Failed to open file on canvas', error);
   }
 }

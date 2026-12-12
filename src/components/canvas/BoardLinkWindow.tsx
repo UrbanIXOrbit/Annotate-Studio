@@ -12,21 +12,23 @@ function BoardLinkWindow({ id }: { id: string }) {
   const boardLink = useCanvas((state) => activeWorkspace(state).resources.find((resource) => resource.id === id));
   const currentWorkspaceId = useCanvas((state) => state.activeWorkspaceId);
   const activeBoardId = useCanvas((state) => state.activeBoardId);
-  const workspaces = useCanvas((state) => state.workspaces);
-
   const targetWorkspaceId = boardLink?.boardWorkspaceId ?? currentWorkspaceId;
   const targetId = boardLink?.boardId ?? '';
   const boards = useCanvas((state) => state.boards[targetWorkspaceId] ?? NO_BOARDS);
   const target = boards.find((board) => board.id === targetId);
 
   const preview = useMemo(() => boardPreview(target, 130), [target]);
-  const backlinks = useMemo(
-    () => boardBacklinks(workspaces, { workspaceId: targetWorkspaceId, boardId: targetId }),
-    [workspaces, targetWorkspaceId, targetId],
+  // Only the backlink *count* and the target workspace's name are displayed,
+  // so subscribe to those primitives instead of every workspace object —
+  // otherwise any pan/zoom anywhere re-renders every board-link window.
+  const backlinkCount = useCanvas((state) =>
+    boardBacklinks(state.workspaces, { workspaceId: targetWorkspaceId, boardId: targetId }).length,
+  );
+  const workspaceName = useCanvas(
+    (state) => state.workspaces.find((workspace) => workspace.id === targetWorkspaceId)?.name ?? targetWorkspaceId,
   );
 
   if (!boardLink) return null;
-  const workspaceName = workspaces.find((workspace) => workspace.id === targetWorkspaceId)?.name ?? targetWorkspaceId;
 
   return (
     <div className="board-link-body">
@@ -43,8 +45,8 @@ function BoardLinkWindow({ id }: { id: string }) {
       <div className="board-link-icon"><ArrowUpRight size={20} /></div>
       <strong>{target?.name ?? 'Canvas no longer exists'}</strong>
       <span className="muted">{workspaceName}{target ? ` · ${target.resources.length} item${target.resources.length === 1 ? '' : 's'}` : ''}</span>
-      {backlinks.length > 0 && (
-        <span className="muted">Linked from {backlinks.length} workspace{backlinks.length === 1 ? '' : 's'}</span>
+      {backlinkCount > 0 && (
+        <span className="muted">Linked from {backlinkCount} workspace{backlinkCount === 1 ? '' : 's'}</span>
       )}
       <button
         type="button"

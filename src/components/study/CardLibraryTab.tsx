@@ -11,6 +11,7 @@ import { useCardLibrary, type LibraryGroupKind } from '@/store/card-library';
 import { useDebouncedInput } from '@/lib/use-debounced-value';
 import { useStudyScrollRef } from '@/lib/use-windowed-rows';
 import VirtualGrid from '@/components/ui/VirtualGrid';
+import VirtualList from '@/components/ui/VirtualList';
 import { confirmDialog } from '@/store/dialogs';
 import type { CardTemplate } from '@/lib/canvas-extras';
 import { normalizePropertyValue, type CardProperty } from '@/lib/card-properties';
@@ -680,13 +681,19 @@ export default function CardLibraryTab() {
                   <strong className="lib-kanban-name" title={value || 'Ungrouped'}>{value || 'Ungrouped'}</strong>
                   <span className="lib-kanban-count">{items.length}</span>
                 </header>
-                <div className="lib-kanban-items">
-                  {items.map((card) => (
-                    <div key={card.id} onDragStart={() => setDraggingId(card.id)} onDragEnd={() => setDraggingId(null)}>
-                      {tile(card, canDrop)}
+                <VirtualList
+                  className="lib-kanban-items"
+                  items={items}
+                  keyOf={(card) => card.id}
+                  scrollRef={scrollRef}
+                  estimate={150}
+                  gap={10}
+                  renderItem={(card, measureRef) => (
+                    <div onDragStart={() => setDraggingId(card.id)} onDragEnd={() => setDraggingId(null)}>
+                      {tile(card, canDrop, measureRef)}
                     </div>
-                  ))}
-                </div>
+                  )}
+                />
               </section>
             );
           })}

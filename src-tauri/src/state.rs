@@ -21,6 +21,10 @@ pub struct DataPaths {
     pub flashcards: PathBuf,
     pub chat_sessions: PathBuf,
     pub motivation_sessions: PathBuf,
+    /// Per-session files (one JSON per session) so saving one chat does not
+    /// rewrite every other session.
+    pub chat_sessions_dir: PathBuf,
+    pub motivation_sessions_dir: PathBuf,
     pub legacy_card_qualities: PathBuf,
     pub analytics_dir: PathBuf,
     pub backups_dir: PathBuf,
@@ -41,6 +45,8 @@ impl DataPaths {
             flashcards: workspace.join("flashcards.json"),
             chat_sessions: workspace.join("chat_sessions.json"),
             motivation_sessions: workspace.join("motivation_sessions.json"),
+            chat_sessions_dir: workspace.join("chat-sessions"),
+            motivation_sessions_dir: workspace.join("motivation-sessions"),
             legacy_card_qualities: workspace.join("card_qualities.json"),
             analytics_dir: workspace.join("analytics"),
             backups_dir: workspace.join("backups"),

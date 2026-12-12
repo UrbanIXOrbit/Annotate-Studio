@@ -11,6 +11,10 @@ export type ChatRequest =
 interface AppStore {
   currentView: ViewMode;
   setView: (view: ViewMode) => void;
+  /** Command palette (actions), separate from the content search dialog. */
+  paletteOpen: boolean;
+  showPalette: () => void;
+  hidePalette: () => void;
   chatOpen: boolean;
   setChatOpen: (open: boolean) => void;
   toggleChat: () => void;
@@ -25,6 +29,9 @@ interface AppStore {
 export const useApp = create<AppStore>((set, get) => ({
   currentView: 'canvas',
   setView: (view) => set({ currentView: view }),
+  paletteOpen: false,
+  showPalette: () => set({ paletteOpen: true }),
+  hidePalette: () => set({ paletteOpen: false }),
   chatOpen: false,
   setChatOpen: (open) => set({ chatOpen: open }),
   toggleChat: () => set((state) => ({ chatOpen: !state.chatOpen })),

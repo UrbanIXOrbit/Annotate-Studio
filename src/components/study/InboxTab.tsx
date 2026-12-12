@@ -2,7 +2,9 @@
 
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  ArrowDown,
   ArrowRight,
+  ArrowUp,
   Check,
   Copy,
   ExternalLink,
@@ -35,6 +37,7 @@ import {
   writeCaptureNote,
 } from '@/lib/scratch-actions';
 import { confirmDialog } from '@/store/dialogs';
+import { fileFingerprint } from '@/lib/tauri-commands';
 import { useInbox } from '@/store/inbox';
 import { useNotes } from '@/store/notes';
 import { useScratch } from '@/store/scratch';
@@ -56,20 +59,33 @@ function dayLabel(heading: string): string {
 interface BoardCardProps {
   card: InboxCard;
   editing: boolean;
+  /** Only the editing card receives the live draft; others get a constant. */
   draft: string;
   hint: 'before' | 'after' | null;
   onDraft: (value: string) => void;
-  onEdit: () => void;
-  onSave: () => void;
+  onEdit: (card: InboxCard) => void;
+  onSave: (card: InboxCard, value: string) => void;
   onCancel: () => void;
-  onDelete: () => void;
-  onLane: (lane: InboxLane) => void;
-  onCopy: () => void;
-  onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
+  onDelete: (card: InboxCard) => void;
+  onLane: (card: InboxCard, lane: InboxLane) => void;
+  onCopy: (card: InboxCard) => void;
+  onPointerDown: (event: React.PointerEvent<HTMLElement>, card: InboxCard) => void;
+  onMoveRelative: (card: InboxCard, direction: 'up' | 'down') => void;
+  canMoveUp: boolean;
+  canMoveDown: boolean;
+}
+
+/** Current content hash of the capture note, or null when unavailable. */
+async function fingerprintOf(path: string): Promise<string | null> {
+  try {
+    return (await fileFingerprint(path)).hash;
+  } catch {
+    return null;
+  }
 }
 
 /** One capture. Double-click (or the pencil) edits the markdown line in place. */
-function BoardCard({
+const BoardCard = React.memo(function BoardCard({
   card,
   editing,
   draft,
@@ -82,11 +98,14 @@ function BoardCard({
   onLane,
   onCopy,
   onPointerDown,
+  onMoveRelative,
+  canMoveUp,
+  canMoveDown,
 }: BoardCardProps) {
   const onKeyDown = (event: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (event.key === 'Enter' && !event.shiftKey) {
       event.preventDefault();
-      onSave();
+      onSave(card, draft);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       onCancel();
@@ -104,37 +123,43 @@ function BoardCard({
       data-inbox-card={card.start}
       data-inbox-key={cardKey(card)}
       data-inbox-lane={card.lane}
-      onPointerDown={editing ? undefined : onPointerDown}
+      onPointerDown={editing ? undefined : (event) => onPointerDown(event, card)}
     >
       <div className="inbox-card-head">
         <span className="inbox-card-time">{card.time ?? '—'}</span>
         <div className="inbox-card-actions" onDoubleClick={(event) => event.stopPropagation()}>
+          <button type="button" className="icon-btn icon-btn-sm" title="Move up" aria-label="Move up" disabled={!canMoveUp} onClick={() => onMoveRelative(card, 'up')}>
+            <ArrowUp size={12} />
+          </button>
+          <button type="button" className="icon-btn icon-btn-sm" title="Move down" aria-label="Move down" disabled={!canMoveDown} onClick={() => onMoveRelative(card, 'down')}>
+            <ArrowDown size={12} />
+          </button>
           {card.lane !== 'todo' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Move to To do" aria-label="Move to To do" onClick={() => onLane('todo')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Move to To do" aria-label="Move to To do" onClick={() => onLane(card, 'todo')}>
               <ArrowRight size={12} />
             </button>
           )}
           {card.lane !== 'done' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Mark done" aria-label="Mark done" onClick={() => onLane('done')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Mark done" aria-label="Mark done" onClick={() => onLane(card, 'done')}>
               <Check size={12} />
             </button>
           )}
           {card.lane !== 'inbox' && (
-            <button type="button" className="icon-btn icon-btn-sm" title="Move back to Inbox" aria-label="Move back to Inbox" onClick={() => onLane('inbox')}>
+            <button type="button" className="icon-btn icon-btn-sm" title="Move back to Inbox" aria-label="Move back to Inbox" onClick={() => onLane(card, 'inbox')}>
               <RotateCcw size={12} />
             </button>
           )}
-          <button type="button" className="icon-btn icon-btn-sm" title="Edit capture" aria-label="Edit capture" onClick={onEdit}>
+          <button type="button" className="icon-btn icon-btn-sm" title="Edit capture" aria-label="Edit capture" onClick={() => onEdit(card)}>
             <Pencil size={12} />
           </button>
-          <button type="button" className="icon-btn icon-btn-sm" title="Copy capture text" aria-label="Copy capture text" onClick={onCopy}>
+          <button type="button" className="icon-btn icon-btn-sm" title="Copy capture text" aria-label="Copy capture text" onClick={() => onCopy(card)}>
             <Copy size={12} />
           </button>
           <button
             type="button"
             className="icon-btn icon-btn-sm icon-btn-danger"
             title="Delete capture" aria-label="Delete capture"
-            onClick={onDelete}
+            onClick={() => onDelete(card)}
           >
             <Trash2 size={12} />
           </button>
@@ -157,7 +182,7 @@ function BoardCard({
             <button type="button" className="btn btn-ghost btn-sm" onClick={onCancel}>
               Cancel
             </button>
-            <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim()} onClick={onSave}>
+            <button type="button" className="btn btn-primary btn-sm" disabled={!draft.trim()} onClick={() => onSave(card, draft)}>
               Save
             </button>
           </div>
@@ -169,7 +194,7 @@ function BoardCard({
       )}
     </article>
   );
-}
+});
 
 /**
  * The Inbox section: a canvas-style triage board over a plain markdown note.
@@ -216,6 +241,10 @@ export default function InboxTab() {
   const text = live ?? loaded ?? '';
   const cards = useMemo(() => parseInbox(text), [text]);
   const counts = useMemo(() => laneCounts(cards), [cards]);
+  const sectionsByLane = useMemo(
+    () => new Map(LANES.map((lane) => [lane.id, laneSections(cards, lane.id)] as const)),
+    [cards],
+  );
   const total = counts.inbox + counts.todo + counts.done;
 
   const load = useCallback(async () => {
@@ -278,10 +307,23 @@ export default function InboxTab() {
       busyRef.current += 1;
       const task = pendingRef.current.then(async () => {
         if (!path) return;
+        // Fingerprint around the read: if the file changed underneath us
+        // (sync client, external editor) before we write, abort and reload
+        // the disk version instead of clobbering their edit with ours.
+        const before = await fingerprintOf(path);
         const current = await readCaptureNote(path);
         if (current === null) return;
         const next = change(current);
         if (!next || next === current) return;
+        const now = await fingerprintOf(path);
+        if (before && now && before !== now) {
+          const disk = await readCaptureNote(path);
+          if (disk !== null) {
+            setContent(disk);
+            setLoadedPath(path);
+          }
+          return;
+        }
         setContent(next);
         setLoadedPath(path);
         const written = await writeCaptureNote(path, next, lineEnding);
@@ -314,42 +356,45 @@ export default function InboxTab() {
     useScratch.getState().openComposer(target ? { targetPath: target } : undefined);
   };
 
-  const beginEdit = (card: InboxCard) => {
+  const beginEdit = useCallback((card: InboxCard) => {
     setEditingKey(cardKey(card));
     setDraft(card.text);
-  };
+  }, []);
 
-  const cancelEdit = () => {
+  const cancelEdit = useCallback(() => {
     setEditingKey(null);
     setDraft('');
-  };
+  }, []);
 
-  const saveEdit = (key: string, value: string) => {
+  const saveEdit = useCallback((key: string, value: string) => {
     if (!value.trim()) return;
     void applyChange((current) => {
       const card = findCard(parseInbox(current), key);
       return card ? setCardText(current, card, value) : null;
     });
     cancelEdit();
-  };
+  }, [applyChange, cancelEdit]);
 
-  const copyCard = async (card: InboxCard) => {
+  const saveCard = useCallback((card: InboxCard, value: string) => saveEdit(cardKey(card), value), [saveEdit]);
+
+  const copyCard = useCallback(async (card: InboxCard) => {
     try {
       await navigator.clipboard.writeText(card.text);
       useToasts.getState().push({ kind: 'success', title: 'Capture copied' });
     } catch {
       useToasts.getState().push({ kind: 'error', title: 'Could not copy capture' });
     }
-  };
+  }, []);
 
-  const moveLane = (key: string, lane: InboxLane) => {
+  const moveLane = useCallback((card: InboxCard, lane: InboxLane) => {
+    const key = cardKey(card);
     void applyChange((current) => {
-      const card = findCard(parseInbox(current), key);
-      return card && card.lane !== lane ? setCardLane(current, card, lane) : null;
+      const found = findCard(parseInbox(current), key);
+      return found && found.lane !== lane ? setCardLane(current, found, lane) : null;
     });
-  };
+  }, [applyChange]);
 
-  const deleteCard = async (card: InboxCard) => {
+  const deleteCard = useCallback(async (card: InboxCard) => {
     const key = cardKey(card);
     const preview = card.text.split('\n')[0];
     const confirmed = await confirmDialog({
@@ -363,9 +408,9 @@ export default function InboxTab() {
       const found = findCard(parseInbox(current), key);
       return found ? removeCard(current, found) : null;
     });
-  };
+  }, [applyChange]);
 
-  const handleDrop = (sourceKey: string, target: InboxDropTarget) => {
+  const handleDrop = useCallback((sourceKey: string, target: InboxDropTarget) => {
     void applyChange((current) => {
       const cardsNow = parseInbox(current);
       const card = findCard(cardsNow, sourceKey);
@@ -387,22 +432,48 @@ export default function InboxTab() {
           : endOfDayGroup(current, cardsNow, card);
       return moveCard(current, card, target.lane, insertAt);
     });
-  };
+  }, [applyChange]);
 
-  const startCardDrag = (event: React.PointerEvent<HTMLElement>, card: InboxCard) => {
+  /** Keyboard reorder within the day: same insertion math as a drop onto the
+   * neighbouring card (visual order is newest-first, so "above" is the line
+   * after that card's block). */
+  const moveRelative = useCallback((card: InboxCard, direction: 'up' | 'down') => {
     const key = cardKey(card);
-    if (editingKey === key) return;
+    void applyChange((current) => {
+      const cardsNow = parseInbox(current);
+      const found = findCard(cardsNow, key);
+      if (!found) return null;
+      const dayCards = cardsNow.filter((c) => c.lane === found.lane && c.heading === found.heading);
+      const visual = [...dayCards].reverse();
+      const index = visual.findIndex((c) => cardKey(c) === key);
+      const neighbor = direction === 'up' ? visual[index - 1] : visual[index + 1];
+      if (!neighbor) return null;
+      const insertAt = direction === 'up' ? neighbor.end + 1 : neighbor.start;
+      return moveCard(current, found, found.lane, insertAt);
+    });
+  }, [applyChange]);
+
+  // Latest cards/editing key for the (stable) drag starter, so its identity
+  // does not change — and re-render every card — mid-drag or mid-edit.
+  const cardsRef = useRef(cards);
+  const editingKeyRef = useRef(editingKey);
+  useEffect(() => { cardsRef.current = cards; }, [cards]);
+  useEffect(() => { editingKeyRef.current = editingKey; }, [editingKey]);
+
+  const startCardDrag = useCallback((event: React.PointerEvent<HTMLElement>, card: InboxCard) => {
+    const key = cardKey(card);
+    if (editingKeyRef.current === key) return;
     beginInboxDrag(event, {
       key,
       label: card.text.split('\n')[0],
       onDrop: handleDrop,
       onDoubleClick: (sourceKey) => {
-        const tapped = findCard(cards, sourceKey);
+        const tapped = findCard(cardsRef.current, sourceKey);
         if (tapped) beginEdit(tapped);
       },
       onState: setDrag,
     });
-  };
+  }, [handleDrop, beginEdit]);
 
   if (!path) {
     return (
@@ -501,7 +572,7 @@ export default function InboxTab() {
       ) : (
         <div className={cn('inbox-board', drag.dragging !== null && 'is-dragging')}>
           {LANES.map((lane) => {
-            const sections = laneSections(cards, lane.id);
+            const sections = sectionsByLane.get(lane.id) ?? [];
             const laneTarget = drag.target?.lane === lane.id;
             return (
               <section
@@ -523,23 +594,30 @@ export default function InboxTab() {
                     sections.map((section) => (
                       <div className="inbox-day" key={section.heading || 'unsorted'}>
                         <div className="inbox-day-head">{dayLabel(section.heading)}</div>
-                        {[...section.cards].reverse().map((card) => (
-                          <BoardCard
-                            key={card.start}
-                            card={card}
-                            editing={editingKey === cardKey(card)}
-                            draft={draft}
-                            hint={drag.target && drag.target.key === cardKey(card) ? drag.target.where : null}
-                            onDraft={setDraft}
-                            onEdit={() => beginEdit(card)}
-                            onSave={() => saveEdit(cardKey(card), draft)}
-                            onCancel={cancelEdit}
-                            onDelete={() => void deleteCard(card)}
-                            onLane={(next) => moveLane(cardKey(card), next)}
-                            onCopy={() => void copyCard(card)}
-                            onPointerDown={(event) => startCardDrag(event, card)}
-                          />
-                        ))}
+                        {[...section.cards].reverse().map((card, visualIndex, visual) => {
+                          const key = cardKey(card);
+                          const editing = editingKey === key;
+                          return (
+                            <BoardCard
+                              key={card.start}
+                              card={card}
+                              editing={editing}
+                              draft={editing ? draft : ''}
+                              hint={drag.target && drag.target.key === key ? drag.target.where : null}
+                              onDraft={setDraft}
+                              onEdit={beginEdit}
+                              onSave={saveCard}
+                              onCancel={cancelEdit}
+                              onDelete={deleteCard}
+                              onLane={moveLane}
+                              onCopy={copyCard}
+                              onPointerDown={startCardDrag}
+                              onMoveRelative={moveRelative}
+                              canMoveUp={visualIndex > 0}
+                              canMoveDown={visualIndex < visual.length - 1}
+                            />
+                          );
+                        })}
                       </div>
                     ))
                   )}

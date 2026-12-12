@@ -259,6 +259,7 @@ export default function HelpDialog() {
           {topic === 'keys' && (
             <div className="shortcut-list-scroll">
               <p className="muted">Focus a window and use arrow keys to move it; hold Ctrl/⌘ with arrows to resize, or Shift for larger steps. Mind-map nodes add Tab for a child, Enter for a sibling, F2 to rename, C to collapse and L to lay out. Connector paths are keyboard-focusable: Enter selects and Delete removes; the selected connector's toolbar has label, arrow, reverse and delete actions.</p>
+              <p className="muted">Press {MOD} + Shift + P for the command palette — search and run actions such as “Fit all windows”, “New mind map” or “Toggle minimap”. {MOD} + K still searches your content. You can change the global keys in Settings → Shortcuts.</p>
               <table className="shortcut-table">
                 <tbody>
                   {APP_SHORTCUTS.map((shortcut) => (

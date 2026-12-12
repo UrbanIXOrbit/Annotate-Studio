@@ -1,6 +1,6 @@
 'use client';
 
-import React, { memo, useEffect, useRef, useState } from 'react';
+import React, { memo, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { AlertTriangle, BookOpenCheck, Check, Copy, FileText, Layers, RotateCcw } from 'lucide-react';
 import MarkdownRenderer from '@/components/markdown/MarkdownRenderer';
 import VisualizationView from './VisualizationView';
@@ -92,14 +92,38 @@ const MessageBubble = memo(function MessageBubble({
   );
 });
 
+const MESSAGE_WINDOW = 80;
+
 export default function ChatMessages({ messages, busy, status, onRetry, onOpenLesson, emptyHint }: ChatMessagesProps) {
   const scrollRef = useRef<HTMLDivElement>(null);
   const stickRef = useRef(true);
+  // Long chats mount only the newest window of messages; older ones load on
+  // demand via "Show earlier messages" instead of all rendering up front.
+  const [visibleCount, setVisibleCount] = useState(MESSAGE_WINDOW);
+  const firstId = messages[0]?.id;
+  const prevFirstRef = useRef(firstId);
+  useEffect(() => {
+    if (prevFirstRef.current !== firstId) {
+      prevFirstRef.current = firstId;
+      setVisibleCount(MESSAGE_WINDOW);
+    }
+  }, [firstId]);
+  const prependHeightRef = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    const element = scrollRef.current;
+    if (element && prependHeightRef.current !== null) {
+      element.scrollTop += element.scrollHeight - prependHeightRef.current;
+      prependHeightRef.current = null;
+    }
+  }, [visibleCount]);
 
   useEffect(() => {
     const element = scrollRef.current;
     if (element && stickRef.current) element.scrollTop = element.scrollHeight;
   }, [messages, busy, status]);
+
+  const hiddenCount = Math.max(0, messages.length - visibleCount);
+  const visible = hiddenCount > 0 ? messages.slice(-visibleCount) : messages;
 
   return (
     <div
@@ -111,7 +135,19 @@ export default function ChatMessages({ messages, busy, status, onRetry, onOpenLe
       }}
     >
       {messages.length === 0 && !busy && <div className="chat-empty">{emptyHint}</div>}
-      {messages.map((message) => (
+      {hiddenCount > 0 && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm chat-show-earlier"
+          onClick={() => {
+            if (scrollRef.current) prependHeightRef.current = scrollRef.current.scrollHeight;
+            setVisibleCount((count) => count + MESSAGE_WINDOW);
+          }}
+        >
+          Show earlier messages ({hiddenCount} hidden)
+        </button>
+      )}
+      {visible.map((message) => (
         <MessageBubble key={message.id} message={message} onRetry={onRetry} onOpenLesson={onOpenLesson} />
       ))}
       {busy && (

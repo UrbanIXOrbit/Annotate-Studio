@@ -12,6 +12,7 @@ import { searchLibrary } from '@/lib/books-search';
 import { uid } from '@/lib/utils';
 import type { Bibliography, BibliographyEntry } from '@/lib/bibliography';
 import type { CitationStyle } from '@/lib/citation-formats';
+import type { ZoteroRecord } from '@/lib/zotero';
 import { CITATION_FIELDS, CITATION_SOURCE_NAMES, type CitationField, type CitationSourceName } from '@/lib/citation-schema';
 
 export type { Bibliography, BibliographyEntry };
@@ -71,7 +72,7 @@ export interface BookCitation {
   /** At least one source marks the work as retracted */
   retracted?: boolean;
   /** Where the record came from: the file's own metadata, an online lookup, or manual entry */
-  source: 'embedded' | 'enriched' | 'manual';
+  source: 'embedded' | 'enriched' | 'manual' | 'zotero';
   /** ISO timestamp of when this record was saved */
   retrievedAt: string;
   /** Which source supplied each field (catalogue, the file, or a manual edit) */
@@ -106,6 +107,9 @@ export interface BookFile {
   displayName?: string | null;
   /** Saved citation record, once generated or entered */
   citation?: BookCitation | null;
+  /** Zotero item key when this record was synced from Zotero (metadata-only
+   * records use a synthetic `zotero://` file path). */
+  zoteroKey?: string;
 }
 
 export interface BookFolder {
@@ -230,6 +234,10 @@ interface BooksActions {
   relinkFilePaths: (mapping: Record<string, string>) => void;
   /** Forget file references without touching the files on disk. */
   forgetFilePaths: (paths: string[]) => void;
+  /** Create or update the Zotero Library project from synced Zotero records. */
+  upsertZoteroRecords: (records: ZoteroRecord[]) => { added: number; updated: number; projectId: string };
+  /** Remove synced Zotero records whose keys were deleted in Zotero. */
+  removeZoteroFiles: (keys: string[]) => number;
   moveFiles: (fileIds: string[], targetProjectId: string, targetFolderId: string | null) => void;
   copyFiles: (fileIds: string[], targetProjectId: string, targetFolderId: string | null) => number;
   removeFiles: (fileIds: string[]) => void;
@@ -272,7 +280,7 @@ function migrateBookCitation(raw: unknown): BookCitation | null {
   if (!raw || typeof raw !== 'object') return null;
   const data = raw as Record<string, unknown>;
   if (typeof data.title !== 'string' || !data.title.trim()) return null;
-  if (data.source !== 'embedded' && data.source !== 'enriched' && data.source !== 'manual') return null;
+  if (data.source !== 'embedded' && data.source !== 'enriched' && data.source !== 'manual' && data.source !== 'zotero') return null;
 
   const isField = (value: string): value is CitationField => (CITATION_FIELDS as readonly string[]).includes(value);
   const isSourceName = (value: string): value is CitationSourceName =>
@@ -355,6 +363,7 @@ function migrateBookFile(raw: unknown): BookFile | null {
     tags: Array.isArray(data.tags) ? data.tags.filter((t): t is string => typeof t === 'string') : [],
     notes: typeof data.notes === 'string' ? data.notes : '',
     displayName: typeof data.displayName === 'string' && data.displayName.trim() ? data.displayName.trim() : undefined,
+    zoteroKey: typeof data.zoteroKey === 'string' && data.zoteroKey ? data.zoteroKey : undefined,
     // Absent (not null) so legacy files keep their exact stored shape
     citation: migrateBookCitation(data.citation) ?? undefined,
   };
@@ -940,9 +949,10 @@ export const useBooks = create<BooksStore>((set, get) => ({
       return [];
     }
 
-    const statuses = await externalFilesExist(entries.map(file => file.filePath));
+    const onDisk = entries.filter((file) => !file.filePath.startsWith('zotero://'));
+    const statuses = await externalFilesExist(onDisk.map(file => file.filePath));
     const missingPaths = new Set(statuses.filter(s => !s.exists).map(s => s.path));
-    const missingFileIds = entries.filter(file => missingPaths.has(file.filePath)).map(file => file.id);
+    const missingFileIds = onDisk.filter(file => missingPaths.has(file.filePath)).map(file => file.id);
     set({ missingFileIds });
     return missingFileIds;
   },
@@ -962,6 +972,94 @@ export const useBooks = create<BooksStore>((set, get) => ({
       if (Object.keys(kept).length === Object.keys(state.files).length) return state;
       return { files: kept, selectedFileIds: state.selectedFileIds.filter((id) => kept[id]) };
     });
+  },
+  upsertZoteroRecords: (records) => {
+    const state = get();
+    let projects = state.projects;
+    let project = projects.find((p) => p.name === 'Zotero Library');
+    if (!project) {
+      project = {
+        id: uid(),
+        name: 'Zotero Library',
+        description: 'Records synced from Zotero',
+        rootFolderIds: [],
+        fileIds: [],
+        color: PROJECT_COLORS[projects.length % PROJECT_COLORS.length],
+        collapsed: false,
+        createdAt: new Date().toISOString(),
+        updatedAt: new Date().toISOString(),
+      };
+      projects = [...projects, project];
+    }
+    const projectId = project.id;
+    const byKey = new Map<string, BookFile>();
+    for (const file of Object.values(state.files)) {
+      if (file.zoteroKey) byKey.set(file.zoteroKey, file);
+    }
+    const files = { ...state.files };
+    const addedIds: string[] = [];
+    let added = 0;
+    let updated = 0;
+    const now = new Date().toISOString();
+    for (const record of records) {
+      const citation: BookCitation = {
+        title: record.title,
+        authors: record.authors,
+        ...(record.editors.length > 0 ? { editors: record.editors } : {}),
+        publisher: record.publisher,
+        city: record.place,
+        year: record.year,
+        isbn: record.isbn,
+        doi: record.doi,
+        url: record.url,
+        container: record.container,
+        volume: record.volume,
+        issue: record.issue,
+        pages: record.pages,
+        type: record.itemType,
+        source: 'zotero',
+        retrievedAt: now,
+      };
+      const existing = byKey.get(record.key);
+      if (existing) {
+        const tags = [...new Set([...existing.tags, ...record.tags])];
+        files[existing.id] = { ...existing, displayName: record.title, tags, citation };
+        updated += 1;
+      } else {
+        const file: BookFile = {
+          id: uid(),
+          filePath: `zotero://${record.key}`,
+          name: record.key,
+          extension: record.extension ?? '',
+          size: 0,
+          addedAt: now,
+          modifiedAt: now,
+          tags: [...record.tags],
+          notes: record.abstract ?? '',
+          displayName: record.title,
+          citation,
+          zoteroKey: record.key,
+        };
+        files[file.id] = file;
+        addedIds.push(file.id);
+        added += 1;
+      }
+    }
+    set({
+      files,
+      projects: projects.map((p) =>
+        p.id === projectId ? { ...p, fileIds: [...p.fileIds, ...addedIds], updatedAt: now } : p,
+      ),
+    });
+    return { added, updated, projectId };
+  },
+  removeZoteroFiles: (keys) => {
+    const gone = new Set(keys);
+    const ids = Object.values(get().files)
+      .filter((file) => file.zoteroKey && gone.has(file.zoteroKey))
+      .map((file) => file.id);
+    if (ids.length > 0) get().removeFiles(ids);
+    return ids.length;
   },
   relinkFilePaths: (mapping) => {
     set((state) => {
@@ -1387,5 +1485,9 @@ useBooks.subscribe((state, previous) => {
   if (!state.hydrated || !previous.hydrated) return;
   const current = snapshotBooksState(state);
   const before = snapshotBooksState(previous);
-  if (!state.loadFailed && current !== before) saver.schedule(current);
+  // Each snapshot is a fresh object, so compare the persisted fields by
+  // reference — otherwise every selection/keyboard change looks like a change
+  // and rewrites the whole books file.
+  const changed = (Object.keys(current) as Array<keyof typeof current>).some((key) => current[key] !== before[key]);
+  if (!state.loadFailed && changed) saver.schedule(current);
 });

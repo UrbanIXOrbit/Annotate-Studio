@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from 'react';
 import { ChevronDown, ChevronRight, Search, X } from 'lucide-react';
-import { searchDocs, type SearchHit } from '@/lib/global-search';
+import { buildHit, scoreDocs, tokenize, type ScoredDoc } from '@/lib/global-search';
 import { useDebouncedValue } from '@/lib/use-debounced-value';
 import { cn } from '@/lib/utils';
 import { activeWorkspace, useCanvas, type Resource } from '@/store/canvas';
@@ -12,7 +12,7 @@ interface ResultGroup {
   key: string;
   resource?: Resource;
   title: string;
-  hits: SearchHit[];
+  hits: ScoredDoc[];
 }
 
 /** Canvas-local full-text search across the documents and annotations on this board. */
@@ -33,41 +33,56 @@ export default function CanvasSearchBar() {
     if (open) ensureSearchIndex();
   }, [open]);
 
+  // Scoring is exhaustive but cheap; snippets are built only for the hits in
+  // groups the user actually expands (see displayedHit below).
+  const terms = useMemo(() => tokenize(settledQuery), [settledQuery]);
   const results = useMemo(() => {
     const needle = settledQuery.trim();
     if (!needle) return [];
     const docs = canvasSearchDocs(workspaceId);
-    return searchDocs(docs, needle, Number.POSITIVE_INFINITY);
+    return scoreDocs(docs, needle);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [settledQuery, workspaceId, resources, revision]);
 
-  const resourceFor = (hit: SearchHit): Resource | undefined => {
-    if (hit.resourceId) return resources.find((resource) => resource.id === hit.resourceId);
-    if (hit.path.startsWith('resource:')) return undefined;
-    return resources.find((resource) => resource.filePath === hit.path);
+  const byId = useMemo(() => new Map(resources.map((resource) => [resource.id, resource])), [resources]);
+  const byPath = useMemo(() => {
+    const map = new Map<string, Resource>();
+    for (const resource of resources) {
+      if (resource.filePath && !map.has(resource.filePath)) map.set(resource.filePath, resource);
+    }
+    return map;
+  }, [resources]);
+
+  const resourceFor = (entry: ScoredDoc): Resource | undefined => {
+    const { doc } = entry;
+    if (doc.resourceId) return byId.get(doc.resourceId);
+    if (doc.path.startsWith('resource:')) return undefined;
+    return byPath.get(doc.path);
   };
+
+  const displayedHit = (entry: ScoredDoc) => buildHit(entry, terms);
 
   const groups = useMemo<ResultGroup[]>(() => {
     const map = new Map<string, ResultGroup>();
-    for (const hit of results) {
-      const resource = resourceFor(hit);
-      const key = resource?.id ?? hit.path;
+    for (const entry of results) {
+      const resource = resourceFor(entry);
+      const key = resource?.id ?? entry.doc.path;
       const group = map.get(key) ?? {
         key,
         resource,
-        title: resource?.title ?? hit.title,
+        title: resource?.title ?? entry.doc.title,
         hits: [],
       };
-      group.hits.push(hit);
+      group.hits.push(entry);
       map.set(key, group);
     }
     return [...map.values()].sort((a, b) => b.hits.length - a.hits.length || a.title.localeCompare(b.title));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [results, resources]);
+  }, [results, byId, byPath]);
 
   useEffect(() => {
-    useCanvas.getState().setCanvasSearchMatches(groups.map((group) => group.key).filter((key) => resources.some((resource) => resource.id === key)));
-  }, [groups, resources]);
+    useCanvas.getState().setCanvasSearchMatches(groups.map((group) => group.key).filter((key) => byId.has(key)));
+  }, [groups, byId]);
 
   useEffect(() => {
     setExpanded(new Set());
@@ -76,10 +91,10 @@ export default function CanvasSearchBar() {
   if (!open) return null;
 
   const indexingNow = indexing.total > 0 && indexing.done < indexing.total;
-  const visit = (hit: SearchHit) => {
-    const resource = resourceFor(hit);
+  const visit = (entry: ScoredDoc) => {
+    const resource = resourceFor(entry);
     if (resource) useCanvas.getState().focusResource(resource.id);
-    openSearchHit(hit);
+    openSearchHit(buildHit(entry, terms));
   };
 
   return (
@@ -125,13 +140,16 @@ export default function CanvasSearchBar() {
                   <span className="canvas-search-group-title">{group.title}</span>
                   <span className="canvas-search-group-count">{group.hits.length}</span>
                 </button>
-                {isOpen && group.hits.slice(0, 20).map((hit, index) => (
-                  <button key={`${hit.path}-${index}`} type="button" className="canvas-search-hit" onClick={() => visit(hit)}>
-                    <span className="canvas-search-snippet">{hit.snippet || hit.title}</span>
-                    {hit.locator?.page ? <span className="canvas-search-loc">p. {hit.locator.page}</span>
-                      : hit.locator?.cfi ? <span className="canvas-search-loc">chapter</span> : null}
-                  </button>
-                ))}
+                {isOpen && group.hits.slice(0, 20).map((entry, index) => {
+                  const hit = displayedHit(entry);
+                  return (
+                    <button key={`${hit.path}-${index}`} type="button" className="canvas-search-hit" onClick={() => visit(entry)}>
+                      <span className="canvas-search-snippet">{hit.snippet || hit.title}</span>
+                      {hit.locator?.page ? <span className="canvas-search-loc">p. {hit.locator.page}</span>
+                        : hit.locator?.cfi ? <span className="canvas-search-loc">chapter</span> : null}
+                    </button>
+                  );
+                })}
                 {isOpen && group.hits.length > 20 && <p className="canvas-search-more">+ {group.hits.length - 20} more matches</p>}
               </div>
             );

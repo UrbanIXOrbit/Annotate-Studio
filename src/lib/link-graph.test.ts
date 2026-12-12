@@ -134,3 +134,13 @@ Not a link: [[Phantom Target]]
 `;
   assert.deepEqual(extractLinks(md), ['Chapter One']);
 });
+
+test('graphLayout places a large graph (over the iteration cap) in bounds', () => {
+  const nodes = Array.from({ length: 900 }, (_, i) => ({ id: `n${i}`, weight: i % 7 }));
+  const edges = Array.from({ length: 1200 }, (_, i) => ({ from: `n${i % 900}`, to: `n${(i * 7 + 3) % 900}` }));
+  const layout = graphLayout(nodes, edges, { width: 800, height: 560 });
+  assert.equal(layout.size, 900);
+  for (const point of layout.values()) {
+    assert.ok(point.x >= 0 && point.x <= 800 && point.y >= 0 && point.y <= 560);
+  }
+});

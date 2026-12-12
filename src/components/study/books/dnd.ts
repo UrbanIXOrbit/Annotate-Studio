@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useEffect, useRef } from 'react';
+import { capturePointer } from '@/lib/utils';
 
 /**
  * Pointer-based drag & drop for the Books manager.
@@ -274,11 +275,7 @@ export function beginBooksDrag(
   const source = event.currentTarget;
   // Free the row's contents from text-selection while the engine watches.
   event.preventDefault();
-  try {
-    source.setPointerCapture(event.pointerId);
-  } catch {
-    // Capture is a convenience; window listeners track the pointer regardless.
-  }
+  capturePointer(source, event.pointerId);
   actor = { payload, source, badgeLabel, startX: event.clientX, startY: event.clientY, ghost: null, hovered: null };
   bindWindowListeners();
 }

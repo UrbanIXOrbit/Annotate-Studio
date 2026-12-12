@@ -17,6 +17,7 @@ import {
 import { SELECT_COLORS, type CardProperty } from '@/lib/card-properties';
 import { cn, isModalOpen } from '@/lib/utils';
 import { activeWorkspace, hiddenResourceIds, softHiddenIds, useActiveWorkspace, useCanvas, type Resource } from '@/store/canvas';
+import { useWindowedRows } from '@/lib/use-windowed-rows';
 
 const TYPE_LABELS: Record<string, string> = {
   pdf: 'PDF', note: 'Note', image: 'Image', card: 'Card', book: 'Book',
@@ -94,11 +95,15 @@ function TagCell({ id, tags }: { id: string; tags?: string[] }) {
 function LinksCell({ id, count, onJump }: { id: string; count: number; onJump: (id: string) => void }) {
   const [open, setOpen] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
-  const workspace = useActiveWorkspace();
+  // Only connectors/resources matter here — the whole workspace changes on
+  // every pan/zoom frame and would re-render every row's links cell.
+  const connectors = useCanvas((state) => activeWorkspace(state).connectors);
+  const resources = useCanvas((state) => activeWorkspace(state).resources);
   const edges = useMemo(
-    () => workspace.connectors.filter((connector) => connector.from === id || connector.to === id),
-    [workspace.connectors, id],
+    () => connectors.filter((connector) => connector.from === id || connector.to === id),
+    [connectors, id],
   );
+  const byId = useMemo(() => new Map(resources.map((resource) => [resource.id, resource])), [resources]);
   if (count === 0) return <span className="board-table-empty">—</span>;
 
   return (
@@ -121,7 +126,7 @@ function LinksCell({ id, count, onJump }: { id: string; count: number; onJump: (
           <strong>Connections</strong>
           {edges.map((connector) => {
             const otherId = connector.from === id ? connector.to : connector.from;
-            const other = workspace.resources.find((resource) => resource.id === otherId);
+            const other = byId.get(otherId);
             return (
               <button
                 key={connector.id}
@@ -219,11 +224,16 @@ function TitleCell({ row }: { row: TableRow }) {
       <button
         type="button"
         className="board-table-title"
+        onClick={(event) => {
+          // Mouse clicks still use double-click to rename; a keyboard
+          // activation (Enter/Space) arrives with detail 0.
+          if (event.detail === 0) setEditing(true);
+        }}
         onDoubleClick={(event) => {
           event.stopPropagation();
           setEditing(true);
         }}
-        title="Double-click to rename"
+        title="Double-click or press Enter on the title to rename"
       >
         {row.title}
       </button>
@@ -313,7 +323,83 @@ export default function BoardTable() {
   const columns = useMemo(() => propertyColumns(workspace.resources), [workspace.resources]);
   const sorted = useMemo(() => sortRows(rows, sortKey, sortDir), [rows, sortKey, sortDir]);
   const selected = useMemo(() => new Set(selectedIds), [selectedIds]);
-  const visibleIds = sorted.map((row) => row.id);
+
+  // Per-row lookups computed once, instead of scanning comments/stacks/regions
+  // and property lists again for every row on every render.
+  const threadCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const thread of workspace.commentThreads) {
+      if (thread.anchor.kind === 'resource' && thread.anchor.resourceId) {
+        counts.set(thread.anchor.resourceId, (counts.get(thread.anchor.resourceId) ?? 0) + 1);
+      }
+    }
+    return counts;
+  }, [workspace.commentThreads]);
+  const stackByMember = useMemo(() => {
+    const map = new Map<string, (typeof workspace.stacks)[number]>();
+    for (const stack of workspace.stacks) {
+      for (const member of stack.members) if (!map.has(member)) map.set(member, stack);
+    }
+    return map;
+  }, [workspace.stacks]);
+  const regionTitleById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const row of rows) {
+      const title = regionsForBox(workspace.regions, row)[0]?.title;
+      if (title) map.set(row.id, title);
+    }
+    return map;
+  }, [rows, workspace.regions]);
+  const propsByRow = useMemo(() => {
+    const map = new Map<string, Map<string, CardProperty>>();
+    for (const row of rows) {
+      if (!row.cardProps?.length) continue;
+      const byName = new Map<string, CardProperty>();
+      for (const prop of row.cardProps) {
+        const key = prop.name.toLowerCase();
+        if (!byName.has(key)) byName.set(key, prop);
+      }
+      map.set(row.id, byName);
+    }
+    return map;
+  }, [rows]);
+
+  const tableRef = useRef<HTMLTableElement | null>(null);
+  const visibleIds = useMemo(() => sorted.map((row) => row.id), [sorted]);
+  // Roving tabindex for rows: one tab stop for the whole table instead of
+  // every row; arrow keys move between rows (scrolling virtual rows in).
+  const [rovingId, setRovingId] = useState<string | null>(null);
+  const tabbableId = (rovingId && visibleIds.includes(rovingId) ? rovingId : null)
+    ?? (selectedIds.find((id) => visibleIds.includes(id)) ?? visibleIds[0] ?? null);
+  const onRowKeyDown = (event: React.KeyboardEvent<HTMLTableRowElement>, rowId: string) => {
+    if (event.target !== event.currentTarget) return;
+    const index = visibleIds.indexOf(rowId);
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const next = visibleIds[index + (event.key === 'ArrowDown' ? 1 : -1)];
+      if (next) {
+        setRovingId(next);
+        virtual.scrollToId(next);
+      }
+    } else if (event.key === 'Home' || event.key === 'End') {
+      event.preventDefault();
+      const next = event.key === 'Home' ? visibleIds[0] : visibleIds[visibleIds.length - 1];
+      if (next) {
+        setRovingId(next);
+        virtual.scrollToId(next);
+      }
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      setRovingId(rowId);
+      useCanvas.getState().toggleSelect(rowId);
+    } else if (event.key === 'Enter') {
+      event.preventDefault();
+      event.stopPropagation();
+      showOnCanvas(rowId);
+    }
+  };
+  const virtual = useWindowedRows(visibleIds, { estimate: 36, gap: 0, overscan: 6, originRef: tableRef });
+  const columnCount = 11 + columns.length;
   const allSelected = visibleIds.length > 0 && visibleIds.every((id) => selected.has(id));
   const cardIds = rows.filter((row) => row.type === 'card').map((row) => row.id);
 
@@ -452,7 +538,7 @@ export default function BoardTable() {
         </div>
       </Popover>
 
-      <div className="board-table-scroll">
+      <div className="board-table-scroll" ref={(el) => { (virtual.scrollRef as { current: HTMLElement | null }).current = el; }}>
         {sorted.length === 0 ? (
           <div className="board-table-empty-state">
             <p>No items on this board match the current view.</p>
@@ -465,7 +551,7 @@ export default function BoardTable() {
             </button>
           </div>
         ) : (
-          <table className="board-table">
+          <table className="board-table" ref={tableRef}>
             <thead>
               <tr>
                 <th scope="col" className="board-table-check">
@@ -492,13 +578,22 @@ export default function BoardTable() {
               </tr>
             </thead>
             <tbody>
-              {sorted.map((row) => {
+              {virtual.padTop > 0 && (
+                <tr aria-hidden="true"><td colSpan={columnCount} style={{ height: virtual.padTop, padding: 0, borderBottom: 'none' }} /></tr>
+              )}
+              {sorted.slice(virtual.range.start, virtual.range.end).map((row) => {
                 const dimmed = softHidden.has(row.id);
                 return (
                   <tr
                     key={row.id}
+                    ref={virtual.measureFor(row.id)}
+                    data-board-row={row.id}
+                    tabIndex={row.id === tabbableId ? 0 : -1}
+                    onFocus={() => setRovingId(row.id)}
+                    onKeyDown={(event) => onRowKeyDown(event, row.id)}
                     className={cn(selected.has(row.id) && 'board-table-row-selected', dimmed && 'board-table-row-dim')}
                     onClick={(event) => {
+                      setRovingId(row.id);
                       if (event.ctrlKey || event.metaKey || event.shiftKey) useCanvas.getState().toggleSelect(row.id);
                       else useCanvas.getState().select(row.id);
                     }}
@@ -531,13 +626,13 @@ export default function BoardTable() {
                     </td>
                     <td><span className={cn('board-table-type', `board-table-type-${row.type}`)}>{TYPE_LABELS[row.type] ?? row.type}</span></td>
                     <td>{row.source?.title ?? <span className="board-table-empty">—</span>}</td>
-                    <td>{regionsForBox(workspace.regions, row)[0]?.title ?? <span className="board-table-empty">—</span>}</td>
-                    <td>{workspace.commentThreads.filter((thread) => thread.anchor.kind === 'resource' && thread.anchor.resourceId === row.id).length || <span className="board-table-empty">—</span>}</td>
-                    <td>{workspace.stacks.find((stack) => stack.members.includes(row.id)) ? (workspace.stacks.find((stack) => stack.members.includes(row.id))!.collapsed ? 'Stacked' : 'Fanned') : <span className="board-table-empty">—</span>}</td>
+                    <td>{regionTitleById.get(row.id) ?? <span className="board-table-empty">—</span>}</td>
+                    <td>{threadCounts.get(row.id) || <span className="board-table-empty">—</span>}</td>
+                    <td>{stackByMember.has(row.id) ? (stackByMember.get(row.id)!.collapsed ? 'Stacked' : 'Fanned') : <span className="board-table-empty">—</span>}</td>
                     <td><TagCell id={row.id} tags={row.tags} /></td>
                     <td><LinksCell id={row.id} count={row.links} onJump={showOnCanvas} /></td>
                     {columns.map((column) => {
-                      const prop = (row.cardProps ?? []).find((item) => item.name.toLowerCase() === column.name.toLowerCase());
+                      const prop = propsByRow.get(row.id)?.get(column.name.toLowerCase());
                       return (
                         <td key={column.name}>
                           {row.type === 'card'
@@ -560,6 +655,9 @@ export default function BoardTable() {
                   </tr>
                 );
               })}
+              {virtual.padBottom > 0 && (
+                <tr aria-hidden="true"><td colSpan={columnCount} style={{ height: virtual.padBottom, padding: 0, borderBottom: 'none' }} /></tr>
+              )}
             </tbody>
           </table>
         )}

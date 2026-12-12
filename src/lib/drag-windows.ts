@@ -1,4 +1,5 @@
 import { activeWorkspace, hiddenResourceIds, useCanvas } from '@/store/canvas';
+import { capturePointer, releasePointer } from '@/lib/utils';
 import { edgePanVelocity } from '@/lib/edge-pan';
 import { setLiveRect, setLiveRects } from '@/lib/live-rects';
 import { planDragDelta, prepareSnapTargets, snapToUnit } from '@/lib/layout';
@@ -71,7 +72,7 @@ export function dragWindows(options: DragWindowsOptions): () => void {
   const frames = new Map(targets.map((r) => [r.id, document.querySelector<HTMLElement>(`[data-window-id="${r.id}"]`)]));
   const surface = handle.closest<HTMLElement>('[data-canvas-surface]');
   const view0 = workspace.view;
-  handle.setPointerCapture(pointerId);
+  capturePointer(handle, pointerId);
 
   let moved = false;
   let finished = false;
@@ -162,11 +163,7 @@ export function dragWindows(options: DragWindowsOptions): () => void {
     window.removeEventListener('keyup', onKey, true);
     useAlignmentGuides.getState().clear();
     if (cancelled) {
-      try {
-        handle.releasePointerCapture(pointerId);
-      } catch {
-        // already released
-      }
+      releasePointer(handle, pointerId);
     }
     if (moved) {
       const positions = cancelled

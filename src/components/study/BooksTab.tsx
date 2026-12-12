@@ -3,6 +3,9 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useBooks, type BookProject } from '@/store/books';
+import { syncZoteroNow } from '@/lib/zotero';
+import { useSettings } from '@/store/settings';
+import { toast } from '@/store/toast';
 import { BookTree } from './books/BookTree';
 import { BookFileList } from './books/BookFileList';
 import { BookFileDetails } from './books/BookFileDetails';
@@ -260,6 +263,16 @@ export default function BooksTab() {
     if (!hydrated) void hydrate();
   }, [hydrated, hydrate]);
 
+  // Keep the Zotero Library fresh: on open, sync if configured and the last
+  // sync is over 15 minutes old (silent; failures surface as a toast).
+  useEffect(() => {
+    if (!hydrated) return;
+    const zotero = useSettings.getState().zotero;
+    if (!zotero.apiKey.trim() || !zotero.libraryId.trim()) return;
+    if (zotero.lastSyncAt !== null && Date.now() - zotero.lastSyncAt < 15 * 60_000) return;
+    void syncZoteroNow({ silent: true }).catch((error) => toast.error('Zotero sync failed', error));
+  }, [hydrated]);
+
   // Copy / cut / paste for file selections. Read state through getState() so
   // the listener never needs re-binding while the tab is open.
   useEffect(() => {
@@ -311,7 +324,7 @@ export default function BooksTab() {
       } else if (key === 'v' && store.clipboard && store.clipboard.fileIds.length > 0) {
         event.preventDefault();
         const count = store.pasteFromClipboard(store.activeProjectId, store.selectedFolderId);
-        if (count === 0) alert('Those files are already in this location.');
+        if (count === 0) toast.info('Those files are already in this location.');
       }
     };
 

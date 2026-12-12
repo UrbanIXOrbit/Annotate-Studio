@@ -1,3 +1,5 @@
+use std::path::{Path, PathBuf};
+
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use tauri::State;
@@ -154,9 +156,82 @@ pub fn save_collections(
     write_json(&state.paths.collections, &collections)
 }
 
+/// A session id is a file name, so only plain id characters are accepted.
+fn session_id_of(value: &Value) -> Option<String> {
+    let id = value.get("id")?.as_str()?;
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return None;
+    }
+    Some(id.to_string())
+}
+
+fn session_file(dir: &Path, id: &str) -> PathBuf {
+    dir.join(format!("{id}.json"))
+}
+
+fn load_sessions(dir: &Path, legacy: &Path, strict: bool) -> Result<Vec<Value>, String> {
+    let mut files: Vec<PathBuf> = std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(|entry| entry.ok())
+                .map(|entry| entry.path())
+                .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+                .collect()
+        })
+        .unwrap_or_default();
+    if !files.is_empty() {
+        files.sort();
+        let mut sessions = Vec::new();
+        for file in files {
+            if let Some(value) = read_json::<Value>(&file) {
+                if value.is_object() {
+                    sessions.push(value);
+                }
+            }
+        }
+        return Ok(sessions);
+    }
+    // One-time migration from the legacy single-file format.
+    let legacy_sessions: Vec<Value> = if strict {
+        read_json_strict(legacy)?.unwrap_or_default()
+    } else {
+        read_json_or_default(legacy)
+    };
+    if legacy.exists() && !legacy_sessions.is_empty() {
+        let mut written = 0;
+        for session in &legacy_sessions {
+            if let Some(id) = session_id_of(session) {
+                if write_json(&session_file(dir, &id), session).is_ok() {
+                    written += 1;
+                }
+            }
+        }
+        if written > 0 {
+            let _ = std::fs::rename(legacy, legacy.with_extension("json.migrated"));
+        }
+    }
+    Ok(legacy_sessions)
+}
+
+fn save_session(dir: &Path, session: &Value) -> Result<(), String> {
+    let id = session_id_of(session).ok_or_else(|| "Session has no usable id".to_string())?;
+    write_json(&session_file(dir, &id), session)
+}
+
+fn delete_session(dir: &Path, id: &str) -> Result<(), String> {
+    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+        return Ok(());
+    }
+    match std::fs::remove_file(session_file(dir, id)) {
+        Ok(()) => Ok(()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(format!("Could not delete session {id}: {e}")),
+    }
+}
+
 #[tauri::command(async)]
 pub fn load_chat_sessions(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    Ok(read_json_strict(&state.paths.chat_sessions)?.unwrap_or_default())
+    load_sessions(&state.paths.chat_sessions_dir, &state.paths.chat_sessions, true)
 }
 
 #[tauri::command(async)]
@@ -165,8 +240,18 @@ pub fn save_chat_sessions(state: State<'_, AppState>, sessions: Vec<Value>) -> R
 }
 
 #[tauri::command(async)]
+pub fn save_chat_session(state: State<'_, AppState>, session: Value) -> Result<(), String> {
+    save_session(&state.paths.chat_sessions_dir, &session)
+}
+
+#[tauri::command(async)]
+pub fn delete_chat_session(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    delete_session(&state.paths.chat_sessions_dir, &id)
+}
+
+#[tauri::command(async)]
 pub fn load_motivation_sessions(state: State<'_, AppState>) -> Result<Vec<Value>, String> {
-    Ok(read_json_or_default(&state.paths.motivation_sessions))
+    load_sessions(&state.paths.motivation_sessions_dir, &state.paths.motivation_sessions, false)
 }
 
 #[tauri::command(async)]
@@ -175,6 +260,16 @@ pub fn save_motivation_sessions(
     sessions: Vec<Value>,
 ) -> Result<(), String> {
     write_json(&state.paths.motivation_sessions, &sessions)
+}
+
+#[tauri::command(async)]
+pub fn save_motivation_session(state: State<'_, AppState>, session: Value) -> Result<(), String> {
+    save_session(&state.paths.motivation_sessions_dir, &session)
+}
+
+#[tauri::command(async)]
+pub fn delete_motivation_session(state: State<'_, AppState>, id: String) -> Result<(), String> {
+    delete_session(&state.paths.motivation_sessions_dir, &id)
 }
 
 #[tauri::command(async)]
@@ -245,5 +340,45 @@ mod tests {
     fn text_cache_tolerates_non_objects() {
         assert!(sanitize_text_cache(Value::Null).as_object().unwrap().is_empty());
         assert!(sanitize_text_cache(json!([])).as_object().unwrap().is_empty());
+    }
+
+    #[test]
+    fn legacy_sessions_migrate_to_per_session_files() {
+        let root = std::env::temp_dir().join(format!("annotate-sessions-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("chat-sessions");
+        let legacy = root.join("chat_sessions.json");
+        std::fs::create_dir_all(&root).unwrap();
+        write_json(&legacy, &json!([
+            {"id": "aaa", "name": "One", "messages": []},
+            {"id": "bad/id", "name": "Bad", "messages": []},
+            {"id": "bbb", "name": "Two", "messages": []},
+        ]))
+        .unwrap();
+
+        let loaded = load_sessions(&dir, &legacy, true).unwrap();
+        assert_eq!(loaded.len(), 3);
+        assert!(session_file(&dir, "aaa").is_file());
+        assert!(session_file(&dir, "bbb").is_file());
+        assert!(!legacy.exists());
+        assert!(legacy.with_extension("json.migrated").is_file());
+
+        // Second load comes from the per-session files only.
+        let again = load_sessions(&dir, &legacy, true).unwrap();
+        assert_eq!(again.len(), 2);
+        std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn per_session_save_and_delete_round_trip() {
+        let root = std::env::temp_dir().join(format!("annotate-session-io-{}", uuid::Uuid::new_v4()));
+        let dir = root.join("chat-sessions");
+        save_session(&dir, &json!({"id": "s1", "name": "Kept", "messages": []})).unwrap();
+        assert!(session_file(&dir, "s1").is_file());
+        assert!(save_session(&dir, &json!({"name": "No id"})).is_err());
+        delete_session(&dir, "s1").unwrap();
+        assert!(!session_file(&dir, "s1").exists());
+        delete_session(&dir, "s1").unwrap();
+        delete_session(&dir, "../escape").unwrap();
+        std::fs::remove_dir_all(&root).unwrap();
     }
 }

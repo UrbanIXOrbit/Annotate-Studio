@@ -181,7 +181,7 @@ export function useChatEngine() {
       try {
         const { text, truncated } = await readCached(attachment.path, maxChars);
         if (!text.trim()) {
-          blocks.push(attachmentBlock(attachment.name, '(No extractable text. It may be a scanned document or an image.)'));
+          blocks.push(attachmentBlock(attachment.name, '(No extractable text could be read from this document.)'));
           continue;
         }
         blocks.push(attachmentBlock(attachment.name, text, truncated ? 'truncated' : undefined));
@@ -251,7 +251,7 @@ export function useChatEngine() {
           material = document.text;
           source = baseName(options.path);
           if (!hasReadableText(material)) {
-            throw new Error(`${source} has no extractable text. Scanned PDFs and images are not supported.`);
+            throw new Error(`${source} has no extractable text.`);
           }
         }
         const active = attachmentsRef.current.filter((a) => a.enabled);
@@ -364,7 +364,7 @@ export function useChatEngine() {
         truncated = document.truncated;
       }
       if (!hasReadableText(content)) {
-        throw new Error(`I could not find readable text in ${title}. Scanned PDFs and images cannot be summarized yet.`);
+        throw new Error(`I could not find readable text in ${title}.`);
       }
       if (id !== requestRef.current) return;
       setStatus('Summarizing…');
@@ -405,7 +405,7 @@ export function useChatEngine() {
       if (options.path) {
         const document = await readCached(options.path, 20_000);
         if (!hasReadableText(document.text)) {
-          throw new Error(`${baseName(options.path)} has no extractable text. Scanned PDFs and images cannot be explained yet.`);
+          throw new Error(`${baseName(options.path)} has no extractable text.`);
         }
         material = attachmentBlock(baseName(options.path), document.text, document.truncated ? 'truncated' : undefined);
       } else if (options.context) {
@@ -470,7 +470,7 @@ export function useChatEngine() {
           setStatus(`Reading ${baseName(options.path)}…`);
           const document = await readCached(options.path, 60_000);
           if (!hasReadableText(document.text)) {
-            throw new Error(`${baseName(options.path)} has no extractable text. Scanned PDFs and images cannot be processed yet.`);
+            throw new Error(`${baseName(options.path)} has no extractable text.`);
           }
           material = attachmentBlock(baseName(options.path), document.text, document.truncated ? 'truncated' : undefined);
           extra = typed;

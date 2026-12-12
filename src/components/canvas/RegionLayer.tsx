@@ -4,15 +4,16 @@ import React, { useMemo, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, Expand, MapPinned, X } from 'lucide-react';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { regionColor, regionDisplayRect, regionMembers, type Region, type RegionBox } from '@/lib/regions';
-import { cn } from '@/lib/utils';
+import { capturePointer, cn } from '@/lib/utils';
 import { useShallow } from 'zustand/react/shallow';
-import { useActiveWorkspace, useCanvas, activeWorkspace } from '@/store/canvas';
+import { useCanvas, activeWorkspace } from '@/store/canvas';
 
 const CORNERS = ['nw', 'ne', 'sw', 'se'] as const;
 type Corner = (typeof CORNERS)[number];
 
 function RegionFrame({ region, boxes }: { region: Region; boxes: RegionBox[] }) {
-  const zoom = useActiveWorkspace().view.zoom;
+  // Zoom is read when a resize drag moves, not subscribed per region frame:
+  // every region used to re-render on any workspace change just for this.
   const [draft, setDraft] = useState<Region['rect'] | null>(null);
   const drag = useRef<{ corner: Corner; x: number; y: number; rect: Region['rect'] } | null>(null);
   const color = regionColor(region);
@@ -26,13 +27,14 @@ function RegionFrame({ region, boxes }: { region: Region; boxes: RegionBox[] }) 
     if (event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
-    event.currentTarget.setPointerCapture(event.pointerId);
+    capturePointer(event.currentTarget, event.pointerId);
     drag.current = { corner, x: event.clientX, y: event.clientY, rect: region.rect };
     setDraft(region.rect);
   };
   const onResize = (event: React.PointerEvent) => {
     const current = drag.current;
     if (!current) return;
+    const zoom = activeWorkspace(useCanvas.getState()).view.zoom;
     const dx = (event.clientX - current.x) / zoom;
     const dy = (event.clientY - current.y) / zoom;
     const { x, y, width, height } = current.rect;

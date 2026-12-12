@@ -19,6 +19,9 @@ import {
   Trash2,
 } from 'lucide-react';
 import MarkdownRenderer from '@/components/markdown/MarkdownRenderer';
+import { useDebouncedValue } from '@/lib/use-debounced-value';
+import { useStudyScrollRef } from '@/lib/use-windowed-rows';
+import VirtualList from '@/components/ui/VirtualList';
 import { openContextMenu, type MenuEntry } from '@/components/ui/ContextMenu';
 import { deleteFlashcard, type Flashcard } from '@/lib/tauri-commands';
 import {
@@ -74,15 +77,27 @@ function CollectionItem({
   );
 }
 
-function CardRow({ card, onEdit, onDelete }: { card: Flashcard; onEdit: () => void; onDelete: () => void }) {
+/** Flat excerpt for collapsed rows: parsing markdown for every row in a long
+ * list is wasteful when only the first line or two is visible. */
+function plainExcerpt(markdown: string): string {
+  const flat = markdown
+    .replace(/!\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[*_`~>#|]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return flat.length > 240 ? `${flat.slice(0, 240).trimEnd()}…` : flat;
+}
+
+function CardRow({ card, onEdit, onDelete, measureRef }: { card: Flashcard; onEdit: () => void; onDelete: () => void; measureRef?: (el: HTMLElement | null) => void }) {
   const [open, setOpen] = useState(false);
   const due = isDue(card);
   const fresh = isNewCard(card);
   return (
-    <div className={cn('card-row', open && 'card-row-open')}>
+    <div ref={measureRef} className={cn('card-row', open && 'card-row-open')}>
       <button type="button" className="card-row-head" onClick={() => setOpen((v) => !v)}>
         <div className="card-row-front content-selectable">
-          <MarkdownRenderer content={card.front} />
+          {open ? <MarkdownRenderer content={card.front} /> : <span dir="auto">{plainExcerpt(card.front)}</span>}
         </div>
         <div className="card-row-badges">
           {fresh ? (
@@ -134,6 +149,8 @@ export default function FlashcardsTab() {
   const [filter, setFilter] = useState<'all' | 'due' | 'new'>('all');
   const [tick, setTick] = useState(0);
   const now = useMemo(() => Date.now(), [cards, tick]);
+  const { anchorRef, scrollRef } = useStudyScrollRef();
+  const settledQuery = useDebouncedValue(query, 150);
 
   useEffect(() => {
     // hydrate() already loads cards and collections — a second unsynchronised
@@ -145,17 +162,48 @@ export default function FlashcardsTab() {
 
   const scoped = useMemo(() => cardsInCollection(cards, activeId), [cards, activeId]);
   const stats = useMemo(() => statsFor(scoped, now), [scoped, now]);
-  const unsortedCount = useMemo(() => cards.filter((card) => !card.collectionId).length, [cards]);
+  const collectionCounts = useMemo(() => {
+    const byCollection = new Map<string, { count: number; due: number }>();
+    let unsorted = 0;
+    let unsortedDue = 0;
+    let allDue = 0;
+    for (const card of cards) {
+      const due = isDue(card, now) ? 1 : 0;
+      allDue += due;
+      if (!card.collectionId) {
+        unsorted += 1;
+        unsortedDue += due;
+      } else {
+        const entry = byCollection.get(card.collectionId) ?? { count: 0, due: 0 };
+        entry.count += 1;
+        entry.due += due;
+        byCollection.set(card.collectionId, entry);
+      }
+    }
+    return { byCollection, unsorted, unsortedDue, allDue };
+  }, [cards, now]);
+  const unsortedCount = collectionCounts.unsorted;
   const title =
     activeId === null ? 'All cards' : activeId === UNSORTED_ID ? 'Unsorted' : collections.find((c) => c.id === activeId)?.name ?? 'Cards';
 
   const listed = useMemo(() => {
-    const needle = query.trim().toLowerCase();
+    const needle = settledQuery.trim().toLowerCase();
     return scoped
       .filter((card) => (filter === 'due' ? isDue(card, now) : filter === 'new' ? isNewCard(card) : true))
       .filter((card) => !needle || card.front.toLowerCase().includes(needle) || card.back.toLowerCase().includes(needle))
       .sort((a, b) => Date.parse(a.next_review) - Date.parse(b.next_review));
-  }, [scoped, filter, query, now]);
+  }, [scoped, filter, settledQuery, now]);
+
+  const nextDue = useMemo(() => {
+    let best: Flashcard | undefined;
+    let bestTime = Infinity;
+    for (const card of scoped) {
+      if (isDue(card, now)) continue;
+      const time = Date.parse(card.next_review);
+      if (time < bestTime) { bestTime = time; best = card; }
+    }
+    return best;
+  }, [scoped, now]);
 
   const startReview = (all = false) => {
     const pool = all ? scoped : scoped.filter((card) => isDue(card, Date.now()));
@@ -247,10 +295,9 @@ export default function FlashcardsTab() {
     );
   }
 
-  const nextDue = scoped.filter((card) => !isDue(card, now)).sort((a, b) => Date.parse(a.next_review) - Date.parse(b.next_review))[0];
-
   return (
     <div className="split-page">
+      <div ref={anchorRef} />
       <aside className="side-panel">
         <div className="side-panel-header">
           <span>Collections</span>
@@ -263,7 +310,7 @@ export default function FlashcardsTab() {
             label="All cards"
             icon={<Library size={15} />}
             count={cards.length}
-            due={cards.filter((card) => isDue(card, now)).length}
+            due={collectionCounts.allDue}
             active={activeId === null}
             onClick={() => setActive(null)}
           />
@@ -272,20 +319,20 @@ export default function FlashcardsTab() {
               label="Unsorted"
               icon={<Inbox size={15} />}
               count={unsortedCount}
-              due={cards.filter((card) => !card.collectionId && isDue(card, now)).length}
+              due={collectionCounts.unsortedDue}
               active={activeId === UNSORTED_ID}
               onClick={() => setActive(UNSORTED_ID)}
             />
           )}
           {collections.map((collection) => {
-            const inCollection = cards.filter((card) => card.collectionId === collection.id);
+            const counts = collectionCounts.byCollection.get(collection.id) ?? { count: 0, due: 0 };
             return (
               <CollectionItem
                 key={collection.id}
                 label={collection.name}
                 icon={<Layers size={15} />}
-                count={inCollection.length}
-                due={inCollection.filter((card) => isDue(card, now)).length}
+                count={counts.count}
+                due={counts.due}
                 active={activeId === collection.id}
                 onClick={() => setActive(collection.id)}
                 onMenu={collectionMenu(collection.id, collection.name)}
@@ -397,12 +444,18 @@ export default function FlashcardsTab() {
                 </button>
               </div>
             </div>
-            <div className="card-list">
-              {listed.map((card) => (
-                <CardRow key={card.id} card={card} onEdit={() => setEditor({ open: true, card })} onDelete={() => void removeCard(card)} />
-              ))}
-              {listed.length === 0 && <div className="list-empty">No cards match.</div>}
-            </div>
+            <VirtualList
+              className="card-list"
+              items={listed}
+              keyOf={(card) => card.id}
+              scrollRef={scrollRef}
+              estimate={54}
+              gap={6}
+              renderItem={(card, measureRef) => (
+                <CardRow card={card} onEdit={() => setEditor({ open: true, card })} onDelete={() => void removeCard(card)} measureRef={measureRef} />
+              )}
+            />
+            {listed.length === 0 && <div className="list-empty">No cards match.</div>}
           </>
         )}
       </section>

@@ -49,6 +49,7 @@ export default function GraphView() {
   const [view, setView] = useState<ViewBox>(INITIAL_VIEW);
   const [hiddenKinds, setHiddenKinds] = useState<Set<GraphKind>>(new Set());
   const [hovered, setHovered] = useState<string | null>(null);
+  const [rovingId, setRovingId] = useState<string | null>(null);
   const [pinned, setPinned] = useState<Map<string, Point>>(new Map());
   const dragRef = useRef<{ id: string | null; panning: boolean; moved?: boolean; lastX: number; lastY: number } | null>(null);
   const suppressClick = useRef(false);
@@ -132,6 +133,34 @@ export default function GraphView() {
   const visibleNodes = model.nodes.filter((node) => !hiddenKinds.has(node.kind));
   const visibleIds = new Set(visibleNodes.map((node) => node.id));
   const edges = allEdges.filter((edge) => visibleIds.has(edge.from) && visibleIds.has(edge.to));
+
+  // Roving tabindex: one tab stop for the whole graph instead of every node;
+  // arrow keys move focus (and the hover highlight) between nodes.
+  const focusableIds = [
+    ...visibleNodes.map((node) => node.id),
+    ...model.unresolved.map((target) => `phantom:${target}`),
+  ].filter((id) => positionOf(id) !== undefined);
+  const tabbableId = (rovingId && focusableIds.includes(rovingId) ? rovingId : null)
+    ?? (focus && focusableIds.includes(focus) ? focus : focusableIds[0] ?? null);
+  const focusNode = (id: string) => {
+    setRovingId(id);
+    setHovered(id);
+    svgRef.current?.querySelector<SVGGElement>(`[data-graph-node="${CSS.escape(id)}"]`)?.focus();
+  };
+  const onNodeKeyDown = (event: React.KeyboardEvent, id: string) => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault();
+      activateNode(id);
+      return;
+    }
+    if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const index = focusableIds.indexOf(id);
+      const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+      const next = focusableIds[index + delta];
+      if (next) focusNode(next);
+    }
+  };
 
   const indexingNow = indexing.total > 0 && indexing.done < indexing.total;
 
@@ -283,13 +312,10 @@ export default function GraphView() {
                 onMouseEnter={() => setHovered(node.id)}
                 onMouseLeave={() => setHovered((current) => (current === node.id ? null : current))}
                 onClick={() => activateNode(node.id)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    activateNode(node.id);
-                  }
-                }}
-                tabIndex={0}
+                onKeyDown={(event) => onNodeKeyDown(event, node.id)}
+                onFocus={() => setRovingId(node.id)}
+                data-graph-node={node.id}
+                tabIndex={node.id === tabbableId ? 0 : -1}
                 role="button"
                 aria-label={`Open ${node.title}`}
               >
@@ -317,13 +343,10 @@ export default function GraphView() {
                 onMouseEnter={() => setHovered(id)}
                 onMouseLeave={() => setHovered((current) => (current === id ? null : current))}
                 onClick={() => activateNode(id)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    activateNode(id);
-                  }
-                }}
-                tabIndex={0}
+                onKeyDown={(event) => onNodeKeyDown(event, id)}
+                onFocus={() => setRovingId(id)}
+                data-graph-node={id}
+                tabIndex={id === tabbableId ? 0 : -1}
                 role="button"
                 aria-label={`Open unresolved link ${target}`}
               >
@@ -335,7 +358,7 @@ export default function GraphView() {
             );
           })}
         </svg>
-        <p className="graph-hint">Hover to trace connections · drag a dot to rearrange · click to open on canvas · scroll to zoom · drag the background to pan.</p>
+        <p className="graph-hint">Hover to trace connections · drag a dot to rearrange · click or press Enter to open · arrow keys move between nodes · scroll to zoom · drag the background to pan.</p>
       </div>
     </Dialog>
   );

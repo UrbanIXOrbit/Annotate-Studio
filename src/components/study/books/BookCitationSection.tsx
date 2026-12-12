@@ -538,7 +538,7 @@ export function BookCitationSection({ fileId }: { fileId: string }) {
             <CitationStylePicker value={style} onChange={setStyle} />
             <span className={`citation-badge citation-badge-${citation.source}`}>
               {citation.source === 'enriched' ? <Check size={11} /> : null}
-              {citation.source === 'embedded' ? 'From file' : citation.source === 'enriched' ? 'Verified online' : 'Manual'}
+              {citation.source === 'embedded' ? 'From file' : citation.source === 'enriched' ? 'Verified online' : citation.source === 'zotero' ? 'From Zotero' : 'Manual'}
             </span>
             {citation.source === 'enriched' && citation.confidence && (
               <span

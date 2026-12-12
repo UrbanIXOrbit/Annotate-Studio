@@ -7,7 +7,7 @@ import {
   retryFailedSources,
   summarizeProgress,
   setGoogleBooksApiKey,
-  setPoliteness,
+  setFetchTimeoutMs, setPoliteness,
   statusFromFetchError,
   lookupLine,
   NotFoundError,
@@ -154,6 +154,7 @@ test('recordMatch scores full titles above partial hints and rejects unrelated o
 /* ---------- Network behaviour (fetch is stubbed; nothing touches the network) ---------- */
 
 setPoliteness({ throttle: false, backoff: [1, 1] });
+setFetchTimeoutMs(30);
 
 type Stub = { status: number; body?: unknown };
 
@@ -416,4 +417,24 @@ test('retrying failed sources asks only those sources and keeps what the others 
   assert.deepEqual(failedSourceKeys(en.progress), []);
   // Nothing failed any more: a second retry is a no-op
   assert.equal(await retryFailedSources(en), en);
+});
+
+test('a stalled catalogue request times out and falls back instead of hanging', async () => {
+  const original = globalThis.fetch;
+  globalThis.fetch = ((_url: unknown, init?: { signal?: AbortSignal }) =>
+    new Promise((_resolve, reject) => {
+      init?.signal?.addEventListener('abort', () => {
+        const error = new Error('timed out');
+        error.name = 'TimeoutError';
+        reject(error);
+      });
+    })) as typeof fetch;
+  try {
+    // The webview attempt aborts at the (test-shortened) timeout; the desktop
+    // fallback then fails in this environment, so the lookup rejects instead
+    // of never settling.
+    await assert.rejects(() => API.crossref.doi('10.1234/stalled'));
+  } finally {
+    globalThis.fetch = original;
+  }
 });

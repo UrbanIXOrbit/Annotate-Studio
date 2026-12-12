@@ -34,3 +34,11 @@ test('avoids partial-word matches', () => {
   const concepts = collectConcepts([{ id: 'c1', title: 'Gene' }]);
   assert.deepEqual(findMentions({ id: 'n1', text: 'genetic and genes' }, concepts), []);
 });
+
+test('pattern reuse across documents does not leak match state', () => {
+  const concepts = collectConcepts([{ id: 'c1', title: 'Photosynthesis' }]);
+  const first = findMentions({ id: 'a', text: 'photosynthesis here and there photosynthesis' }, concepts);
+  const second = findMentions({ id: 'b', text: 'say photosynthesis again' }, concepts);
+  assert.deepEqual(first.map((m) => m.from), ['a']);
+  assert.deepEqual(second.map((m) => m.from), ['b']);
+});

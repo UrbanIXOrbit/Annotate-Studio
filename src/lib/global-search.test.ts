@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSnippet, searchDocs, tokenize, type SearchDoc } from './global-search.ts';
+import { buildHit, buildSnippet, hitWithoutSnippet, scoreDocs, searchDocs, tokenize, type SearchDoc } from './global-search.ts';
 
 const doc = (overrides: Partial<SearchDoc>): SearchDoc => ({
   path: 'a.md',
@@ -84,4 +84,56 @@ test('searchDocs can return every match beyond the default limit', () => {
   const many = Array.from({ length: 60 }, (_, index) => doc({ title: `Note ${index}`, text: 'shared phrase' }));
   assert.equal(searchDocs(many, 'shared').length, 40);
   assert.equal(searchDocs(many, 'shared', Number.POSITIVE_INFINITY).length, 60);
+});
+
+test('occurrence counting stops at the score cap without changing scores', () => {
+  const few = doc({ path: 'few', title: 'Few', text: 'cell cell cell cell cell cell' });
+  const many = doc({ path: 'many', title: 'Many', text: 'cell '.repeat(500) });
+  const scored = scoreDocs([few, many], 'cell');
+  assert.equal(scored.length, 2);
+  const byPath = new Map(scored.map((entry) => [entry.doc.path, entry.score]));
+  assert.equal(byPath.get('few'), byPath.get('many'));
+});
+
+test('scoreDocs finds every match; snippets are built only on demand', () => {
+  const docs = Array.from({ length: 75 }, (_, index) =>
+    doc({ path: `d${index}`, title: `Doc ${index}`, text: 'shared term here' }));
+  const scored = scoreDocs(docs, 'shared');
+  assert.equal(scored.length, 75);
+  const bare = hitWithoutSnippet(scored[0]);
+  assert.equal(bare.snippet, '');
+  const full = buildHit(scored[0], ['shared']);
+  assert.ok(full.snippet.includes('shared'));
+  assert.equal(full.score, scored[0].score);
+});
+
+test('meta-only matches still find and score the document', () => {
+  const docs = [doc({ text: 'unrelated body', meta: 'keyword-in-meta' })];
+  const [hit] = searchDocs(docs, 'keyword-in-meta');
+  assert.ok(hit);
+});
+
+test('diacritic folding: "cafe" finds "café" and vice versa', () => {
+  const accented = [doc({ path: 'a', title: 'A', text: 'The café on the corner serves Zürich pastries' })];
+  const plain = [doc({ path: 'b', title: 'B', text: 'The cafe on the corner' })];
+  assert.equal(searchDocs(accented, 'cafe').length, 1);
+  assert.equal(searchDocs(accented, 'zurich').length, 1);
+  assert.equal(searchDocs(plain, 'café').length, 1);
+});
+
+test('whole-word matches outrank matches buried inside larger words', () => {
+  const docs = [
+    doc({ path: 'party', title: 'Party', text: 'party party party' }),
+    doc({ path: 'art', title: 'Art', text: 'art art art' }),
+  ];
+  const hits = searchDocs(docs, 'art');
+  assert.equal(hits.length, 2, 'substring matches are still found');
+  assert.equal(hits[0].path, 'art', 'whole-word document ranks first');
+  assert.ok(hits[0].score > hits[1].score);
+});
+
+test('buildSnippet highlights the accented word at its exact range', () => {
+  const { snippet, highlight } = buildSnippet('the café menu is open now', ['cafe']);
+  assert.equal(highlight.length, 1);
+  assert.equal(snippet.slice(highlight[0].start, highlight[0].end), 'café');
 });

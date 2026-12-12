@@ -27,7 +27,7 @@ import { isTauri } from '@/lib/tauri-commands';
 import { addWebArticle, createNewNote, filePathsFromDataTransfer, importBrowserFiles, importPaths, pickAndImport } from '@/lib/workspace-actions';
 import { canvasPointer, trackCanvasPointer } from '@/lib/canvas-pointer';
 import { LAYOUT } from '@/lib/layout';
-import { cn, isEditableTarget, isModalOpen } from '@/lib/utils';
+import { capturePointer, cn, isEditableTarget, isModalOpen } from '@/lib/utils';
 import { dispatchWindowKey, isContentWindow, setContentWindow } from '@/lib/window-keys';
 import { alignIds, closeSelectedCards, distributeIds, groupSelection, nudgeSelection, tidyWorkspace, ungroupSelection } from '@/lib/group-actions';
 
@@ -164,7 +164,7 @@ export default function CanvasViewport() {
       event.preventDefault();
       const pointerId = event.pointerId;
       panPointer.current = pointerId;
-      element.setPointerCapture(pointerId);
+      capturePointer(element, pointerId);
       const start = { x: event.clientX, y: event.clientY };
       const origin = activeWorkspace(state).view;
       let frame = 0;

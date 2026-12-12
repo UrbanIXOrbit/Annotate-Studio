@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useShallow } from 'zustand/react/shallow';
 import { useBooks, type BookFile } from '@/store/books';
+import { toast } from '@/store/toast';
 import { RowMenu } from './RowMenu';
 import {
   beginBooksDrag,
@@ -28,19 +29,21 @@ import {
   Scissors,
   ClipboardPaste,
   BookMarked,
+  RefreshCw,
   LibraryBig,
   AlertTriangle,
   CheckCircle2,
   X,
 } from 'lucide-react';
 import { open } from '@tauri-apps/plugin-dialog';
-import { errorMessage, grantExternalPath, openExternalFile, revealExternalFile } from '@/lib/tauri-commands';
+import { grantExternalPath, openExternalFile, revealExternalFile } from '@/lib/tauri-commands';
 import { appConfirm } from '@/lib/ui-dialogs';
 import { isCitationCapable } from '@/lib/book-citations';
 import { CitationsDialog } from './CitationsDialog';
 import { BibliographyDialog } from './BibliographyDialog';
 import { AddCitationDialog } from './AddCitationDialog';
 import ImportBibtexDialog from './ImportBibtexDialog';
+import ZoteroSyncDialog from './ZoteroSyncDialog';
 import { openBookFileOnCanvas } from './canvas-open';
 import { useBooksVirtualRows } from './useVirtualRows';
 import { IMAGE_EXTENSIONS, NOTE_EXTENSIONS } from '@/lib/workspace-actions';
@@ -165,7 +168,7 @@ function FileRow({
       if (payload.kind === 'files') {
         if (mode === 'copy') {
           const copied = copyFiles(payload.fileIds, loc.projectId, loc.folderId);
-          if (copied === 0) alert('Those files are already in this location.');
+          if (copied === 0) toast.info('Those files are already in this location.');
         } else {
           moveFiles(payload.fileIds, loc.projectId, loc.folderId);
         }
@@ -207,7 +210,7 @@ function FileRow({
     try {
       await openExternalFile(file.filePath);
     } catch (error) {
-      alert(`Failed to open file: ${error}`);
+      toast.error('Failed to open file', error);
     }
   };
 
@@ -218,7 +221,7 @@ function FileRow({
       // failing (the Rust command falls back to the parent) — handy for
       // spotting where the file went after a move.
     } catch (error) {
-      alert(`Failed to reveal file: ${error}`);
+      toast.error('Failed to reveal file', error);
     }
   };
 
@@ -453,6 +456,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
   const [importing, setImporting] = useState(false);
   /** Path of a Zotero .bib file awaiting review in the import dialog */
   const [bibtexPath, setBibtexPath] = useState<string | null>(null);
+  const [zoteroOpen, setZoteroOpen] = useState(false);
   const [verifying, setVerifying] = useState(false);
   /** Outcome of the last import/verify — a dismissible banner, cleared when the view changes */
   const [notice, setNotice] = useState<ActionNotice | null>(null);
@@ -540,7 +544,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
       if (payload.kind === 'files') {
         if (mode === 'copy') {
           const copied = copyFiles(payload.fileIds, projectId, selectedFolderId);
-          if (copied === 0) alert('Those files are already in this location.');
+          if (copied === 0) toast.info('Those files are already in this location.');
         } else {
           moveFiles(payload.fileIds, projectId, selectedFolderId);
         }
@@ -552,7 +556,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
 
   const handlePaste = () => {
     const count = pasteFromClipboard(projectId, selectedFolderId);
-    if (count === 0) alert('Those files are already in this location.');
+    if (count === 0) toast.info('Those files are already in this location.');
   };
 
   const handleImportBibtex = async () => {
@@ -568,7 +572,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
       if (!picked) return;
       setBibtexPath(Array.isArray(picked) ? picked[0] : picked);
     } catch (error) {
-      alert(errorMessage(error));
+      toast.error('Could not choose a BibTeX file', error);
     }
   };
 
@@ -625,7 +629,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
         });
       }
     } catch (error) {
-      alert(`Failed to add files: ${errorMessage(error)}`);
+      toast.error('Failed to add files', error);
     } finally {
       setImporting(false);
     }
@@ -654,7 +658,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
         });
       }
     } catch (error) {
-      alert(`Could not check files on disk: ${errorMessage(error)}`);
+      toast.error('Could not check files on disk', error);
     } finally {
       setVerifying(false);
     }
@@ -873,6 +877,15 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
           >
             <BookMarked size={14} />
             Import .bib
+          </button>
+          <button
+            type="button"
+            className="btn btn-sm btn-ghost"
+            onClick={() => setZoteroOpen(true)}
+            title="Sync items from your Zotero library" aria-label="Sync from Zotero"
+          >
+            <RefreshCw size={14} />
+            Sync Zotero
           </button>
           <button
             type="button"
@@ -1108,6 +1121,7 @@ export function BookFileList({ projectId, searchQuery, searchProjectIds }: BookF
       />
 
       {bibtexPath && <ImportBibtexDialog path={bibtexPath} onClose={() => setBibtexPath(null)} />}
+      {zoteroOpen && <ZoteroSyncDialog onClose={() => setZoteroOpen(false)} />}
     </div>
   );
 }

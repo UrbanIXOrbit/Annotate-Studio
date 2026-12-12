@@ -2,10 +2,11 @@
 
 import React, { useState } from 'react';
 import { useBooks } from '@/store/books';
+import { toast } from '@/store/toast';
 import { useShallow } from 'zustand/react/shallow';
 import { X, Tag, FileText, FileQuestion, Calendar, HardDrive, Pencil, Save, Plus, FolderOpen } from 'lucide-react';
 import { cn, formatBytes } from '@/lib/utils';
-import { errorMessage, revealExternalFile } from '@/lib/tauri-commands';
+import { revealExternalFile } from '@/lib/tauri-commands';
 import { BookCitationSection } from './BookCitationSection';
 
 interface BookFileDetailsProps {
@@ -63,7 +64,7 @@ export function BookFileDetails({ fileId, onClose }: BookFileDetailsProps) {
     try {
       await revealExternalFile(file.filePath);
     } catch (error) {
-      alert(`Failed to reveal file: ${errorMessage(error)}`);
+      toast.error('Failed to reveal file', error);
     }
   };
 

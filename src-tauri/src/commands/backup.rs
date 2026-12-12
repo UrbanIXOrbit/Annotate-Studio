@@ -27,7 +27,7 @@ const DATA_FILES: [&str; 10] = [
     "workspace-scopes.json",
 ];
 
-const DATA_DIRS: [&str; 3] = ["documents", "notes", "analytics"];
+const DATA_DIRS: [&str; 5] = ["documents", "notes", "analytics", "chat-sessions", "motivation-sessions"];
 const MAX_ENTRIES: usize = 50_000;
 const MAX_ENTRY_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 const MAX_TOTAL_BYTES: u64 = 32 * 1024 * 1024 * 1024;
@@ -162,6 +162,38 @@ fn read_manifest(archive: &mut zip::ZipArchive<std::fs::File>) -> Result<serde_j
     serde_json::from_slice(&bytes).map_err(|e| format!("Could not read the backup manifest: {e}"))
 }
 
+/// Extensions whose contents are already compressed (or stored) formats.
+/// Re-deflating them only burns CPU for no size gain, so archive them as-is.
+const STORED_EXTENSIONS: [&str; 27] = [
+    "pdf", "epub", "zip", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar",
+    "jpg", "jpeg", "png", "gif", "webp", "avif",
+    "mp3", "mp4", "m4a", "m4v", "mov", "mkv", "webm", "ogg", "opus",
+    "docx", "xlsx",
+];
+
+fn archive_options(path: &Path) -> SimpleFileOptions {
+    let stored = path
+        .extension()
+        .map(|ext| ext.to_string_lossy().to_lowercase())
+        .is_some_and(|ext| STORED_EXTENSIONS.contains(&ext.as_str()));
+    SimpleFileOptions::default().compression_method(if stored {
+        zip::CompressionMethod::Stored
+    } else {
+        zip::CompressionMethod::Deflated
+    })
+}
+
+/// Stream one file into the archive in chunks instead of loading it whole
+/// into memory — backups can hold multi-gigabyte media.
+fn add_file_to_archive(zip: &mut zip::ZipWriter<std::fs::File>, name: &str, source: &Path) -> Result<(), String> {
+    let mut file = std::fs::File::open(source)
+        .map_err(|e| format!("Could not read {}: {e}", source.display()))?;
+    zip.start_file(name, archive_options(source))
+        .map_err(|e| e.to_string())?;
+    std::io::copy(&mut file, zip).map_err(|e| format!("Could not write {}: {e}", source.display()))?;
+    Ok(())
+}
+
 fn write_archive(root: &Path, output: &Path, include_external: bool) -> Result<usize, String> {
     let mut files: Vec<PathBuf> = DATA_FILES
         .iter()
@@ -181,7 +213,7 @@ fn write_archive(root: &Path, output: &Path, include_external: bool) -> Result<u
         let file = std::fs::File::create(&temp)
             .map_err(|e| format!("Could not create {}: {e}", temp.display()))?;
         let mut zip = zip::ZipWriter::new(file);
-        let options =
+        let deflated =
             SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
         let mut count = 0;
         for path in &files {
@@ -193,24 +225,20 @@ fn write_archive(root: &Path, output: &Path, include_external: bool) -> Result<u
                 .map(|c| c.as_os_str().to_string_lossy().into_owned())
                 .collect::<Vec<_>>()
                 .join("/");
-            let data = std::fs::read(path)
-                .map_err(|e| format!("Could not read {}: {e}", path.display()))?;
-            zip.start_file(name, options).map_err(|e| e.to_string())?;
-            zip.write_all(&data).map_err(|e| e.to_string())?;
+            add_file_to_archive(&mut zip, &name, path)?;
             count += 1;
         }
         let mut manifest = build_manifest(root);
         let external_copies = prepare_external(&mut manifest, include_external);
         for (name, source) in external_copies {
-            let data = std::fs::read(&source)
-                .map_err(|e| format!("Could not read {}: {e}", source.display()))?;
-            zip.start_file(name, options).map_err(|e| e.to_string())?;
-            zip.write_all(&data).map_err(|e| e.to_string())?;
+            // Archive names for external copies carry no extension, so the
+            // compression choice must come from the source file.
+            add_file_to_archive(&mut zip, &name, &source)?;
             count += 1;
         }
         let manifest = serde_json::to_vec_pretty(&manifest)
             .map_err(|e| format!("Could not build the backup manifest: {e}"))?;
-        zip.start_file(MANIFEST_FILE, options).map_err(|e| e.to_string())?;
+        zip.start_file(MANIFEST_FILE, deflated).map_err(|e| e.to_string())?;
         zip.write_all(&manifest).map_err(|e| e.to_string())?;
         count += 1;
         zip.finish().map_err(|e| e.to_string())?;
@@ -689,6 +717,19 @@ mod tests {
             names,
             vec!["canvas/state.json", "documents/a.pdf", "flashcards.json", "manifest.json"]
         );
+        // Already-compressed media is stored as-is; text data is deflated.
+        let method_of = |archive: &mut zip::ZipArchive<std::fs::File>, want: &str| {
+            for i in 0..archive.len() {
+                let entry = archive.by_index(i).unwrap();
+                if entry.name() == want {
+                    return entry.compression();
+                }
+            }
+            panic!("missing entry {want}");
+        };
+        assert_eq!(method_of(&mut archive, "documents/a.pdf"), zip::CompressionMethod::Stored);
+        assert_eq!(method_of(&mut archive, "flashcards.json"), zip::CompressionMethod::Deflated);
+        assert_eq!(method_of(&mut archive, "manifest.json"), zip::CompressionMethod::Deflated);
         std::fs::remove_dir_all(root).unwrap();
     }
 }

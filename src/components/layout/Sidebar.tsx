@@ -20,38 +20,43 @@ import { Layers3,
 import { useApp, type ViewMode } from '@/store/app';
 import { usePomodoro } from '@/store/pomodoro';
 import { useSettings } from '@/store/settings';
-import { shortcutFor } from '@/lib/view-shortcuts';
+import { DEFAULT_BINDINGS, formatCombo } from '@/lib/shortcuts';
 import { cn, formatDuration } from '@/lib/utils';
 
 interface NavItem {
   view: ViewMode;
   label: string;
   icon: React.ReactNode;
-  shortcut: string;
+  id?: string;
+  shortcut?: string;
 }
 
 const NAV: NavItem[] = [
-  { view: 'canvas', label: 'Canvas', icon: <LayoutGrid size={19} />, shortcut: shortcutFor('canvas') },
-  { view: 'boardmap', label: 'Board map', icon: <Workflow size={19} />, shortcut: shortcutFor('boardmap') },
-  { view: 'library', label: 'Library', icon: <FolderOpen size={19} />, shortcut: shortcutFor('library') },
-  { view: 'inbox', label: 'Inbox', icon: <Inbox size={19} />, shortcut: shortcutFor('inbox') },
-  { view: 'books', label: 'Books', icon: <FileStack size={19} />, shortcut: shortcutFor('books') },
-  { view: 'annotations', label: 'Annotations', icon: <Highlighter size={19} />, shortcut: shortcutFor('annotations') },
-  { view: 'cards', label: 'Card Library', icon: <Layers3 size={19} />, shortcut: shortcutFor('cards') },
-  { view: 'flashcards', label: 'Flashcards', icon: <Layers size={19} />, shortcut: shortcutFor('flashcards') },
-  { view: 'exams', label: 'Exams', icon: <FileQuestion size={19} />, shortcut: shortcutFor('exams') },
-  { view: 'pomodoro', label: 'Pomodoro', icon: <Timer size={19} />, shortcut: shortcutFor('pomodoro') },
-  { view: 'motivation', label: 'Motivation', icon: <HeartHandshake size={19} />, shortcut: shortcutFor('motivation') },
+  { view: 'canvas', label: 'Canvas', icon: <LayoutGrid size={19} />, id: 'view:canvas' },
+  { view: 'boardmap', label: 'Board map', icon: <Workflow size={19} />, id: 'view:boardmap' },
+  { view: 'library', label: 'Library', icon: <FolderOpen size={19} />, id: 'view:library' },
+  { view: 'inbox', label: 'Inbox', icon: <Inbox size={19} />, id: 'view:inbox' },
+  { view: 'books', label: 'Books', icon: <FileStack size={19} />, id: 'view:books' },
+  { view: 'annotations', label: 'Annotations', icon: <Highlighter size={19} />, id: 'view:annotations' },
+  { view: 'cards', label: 'Card Library', icon: <Layers3 size={19} />, id: 'view:cards' },
+  { view: 'flashcards', label: 'Flashcards', icon: <Layers size={19} />, id: 'view:flashcards' },
+  { view: 'exams', label: 'Exams', icon: <FileQuestion size={19} />, id: 'view:exams' },
+  { view: 'pomodoro', label: 'Pomodoro', icon: <Timer size={19} />, id: 'view:pomodoro' },
+  { view: 'motivation', label: 'Motivation', icon: <HeartHandshake size={19} />, id: 'view:motivation' },
 ];
 
 function NavButton({ item, active, expanded, badge, extra }: { item: NavItem; active: boolean; expanded: boolean; badge?: number; extra?: string }) {
   const setView = useApp((state) => state.setView);
+  const overrides = useSettings((state) => state.shortcuts);
+  const shortcut = item.id
+    ? formatCombo(overrides[item.id] ?? DEFAULT_BINDINGS[item.id] ?? '')
+    : item.shortcut ?? '';
   return (
     <button
       type="button"
       className={cn('nav-item', active && 'nav-item-active')}
       onClick={() => setView(item.view)}
-      title={expanded ? item.shortcut : `${item.label} (${item.shortcut})`}
+      title={expanded ? shortcut : `${item.label} (${shortcut})`}
       aria-current={active ? 'page' : undefined}
     >
       <span className="nav-icon">
@@ -88,7 +93,7 @@ export default function Sidebar() {
         ))}
       </div>
       <div className="sidebar-footer">
-        <NavButton item={{ view: 'settings', label: 'Settings', icon: <Settings size={19} />, shortcut: 'Ctrl+,' }} active={currentView === 'settings'} expanded={expanded} />
+        <NavButton item={{ view: 'settings', label: 'Settings', icon: <Settings size={19} />, id: 'view:settings' }} active={currentView === 'settings'} expanded={expanded} />
         <button
           type="button"
           className="nav-item nav-toggle"

@@ -10,6 +10,7 @@ import FirstRunDialog from '@/components/ui/FirstRunDialog';
 import DialogHost from '@/components/ui/DialogHost';
 import ContextMenuHost from '@/components/ui/ContextMenu';
 import GlobalSearchDialog from '@/components/search/GlobalSearchDialog';
+import CommandPalette from '@/components/ui/CommandPalette';
 import GraphView from '@/components/graph/GraphView';
 import ScratchCaptureDialog from '@/components/canvas/ScratchCaptureDialog';
 import SmartArrangeDialog from '@/components/canvas/SmartArrangeDialog';
@@ -77,6 +78,7 @@ export default function Home() {
       <FirstRunDialog />
       <WorkspaceHealthDialog />
       <GlobalSearchDialog />
+      <CommandPalette />
       <GraphView />
       <ScratchCaptureDialog />
       <SmartArrangeDialog />

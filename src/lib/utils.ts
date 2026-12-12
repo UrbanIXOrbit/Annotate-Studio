@@ -6,6 +6,26 @@ export function clamp(value: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, value));
 }
 
+/** Pointer capture is a convenience, not a requirement: synthetic or already
+ * released pointers make these calls throw. Gestures keep using their
+ * pointermove/pointerup listeners when capture is unavailable. */
+export function capturePointer(element: Element, pointerId: number): boolean {
+  try {
+    element.setPointerCapture(pointerId);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function releasePointer(element: Element, pointerId: number): void {
+  try {
+    element.releasePointerCapture(pointerId);
+  } catch {
+    // Already released or never captured.
+  }
+}
+
 export function uid(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
   return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;

@@ -43,6 +43,7 @@ import {
   Pen,
   PenLine,
   Redo2,
+  ScanText,
   Square,
   NotebookPen,
   StickyNote,
@@ -54,10 +55,12 @@ import {
 } from 'lucide-react';
 import Popover from '@/components/ui/Popover';
 import ColorSwatches from '@/components/ui/ColorSwatches';
-import { getPdfEngine, type SharedPdfEngine } from '@/lib/pdf-engine';
+import { extractPdfText, getPdfEngine, hasReadableText, type SharedPdfEngine } from '@/lib/pdf-engine';
+import { getTextEntry } from '@/lib/text-cache';
 import { changedSince } from '@/lib/file-conflict';
 import { useReducedMotion } from '@/lib/use-reduced-motion';
-import { ensureCaptureFolder } from '@/lib/workspace-actions';
+import { ensureCaptureFolder, readDocumentText } from '@/lib/workspace-actions';
+import { ensureSearchIndex } from '@/store/search';
 import { joinExternalPath } from '@/lib/external-paths';
 import {
   isTauri, readFileBytes, readExternalFileBytes, writeExternalFileBytes, writeFileBytes,
@@ -619,6 +622,55 @@ function PdfWorkspace({
   const documentState = useDocumentState(documentId);
   const exporter = useExport(documentId)?.provides;
   const [conflict, setConflict] = useState<{ buffer: Uint8Array; current: FileFingerprint } | null>(null);
+  const [ocrBanner, setOcrBanner] = useState<'hidden' | 'scanned' | 'running' | 'done'>('hidden');
+  const [ocrProgress, setOcrProgress] = useState<{ done: number; total: number } | null>(null);
+  const ocrAbortRef = useRef<AbortController | null>(null);
+
+  // Scanned PDFs have no text layer: offer OCR once, with progress + cancel.
+  useEffect(() => {
+    let cancelled = false;
+    setOcrBanner('hidden');
+    setOcrProgress(null);
+    void (async () => {
+      try {
+        const cached = getTextEntry(path);
+        if (cached?.text && hasReadableText(cached.text)) {
+          if (!cancelled) setOcrBanner('done');
+          return;
+        }
+        const bytes = isExternal ? await readExternalFileBytes(path) : await readFileBytes(path);
+        const detected = await extractPdfText(bytes, 2000, { ocr: false });
+        if (!cancelled && !hasReadableText(detected.text)) setOcrBanner('scanned');
+      } catch {
+        // Detection is best-effort; a failure just means no banner.
+      }
+    })();
+    return () => {
+      cancelled = true;
+      ocrAbortRef.current?.abort();
+    };
+  }, [path, isExternal]);
+
+  const runOcr = useCallback(async () => {
+    const controller = new AbortController();
+    ocrAbortRef.current = controller;
+    setOcrBanner('running');
+    setOcrProgress({ done: 0, total: 0 });
+    try {
+      await readDocumentText(path, 120_000, {
+        signal: controller.signal,
+        onProgress: (done, total) => setOcrProgress({ done, total }),
+      });
+      setOcrBanner('done');
+      ensureSearchIndex();
+      toast.success('OCR complete', 'This PDF is now searchable.');
+    } catch (error) {
+      setOcrBanner('scanned');
+      if ((error as Error)?.name !== 'AbortError') toast.error('OCR failed', error);
+    } finally {
+      if (ocrAbortRef.current === controller) ocrAbortRef.current = null;
+    }
+  }, [path]);
   const { state: saveState, save, writeBuffer, markResolved } = useAutosave(
     documentId,
     path,
@@ -1554,6 +1606,21 @@ function PdfWorkspace({
               toast.error('Could not overwrite the file', error);
             }
           }}>Overwrite</button>
+        </div>
+      )}
+      {ocrBanner === 'scanned' && (
+        <div className="pdf-ocr-banner" role="status">
+          <ScanText size={14} />
+          <span>This PDF appears to be scanned (no text layer). OCR it to make it searchable and readable by the assistant.</span>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => void runOcr()}>Run OCR</button>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => setOcrBanner('hidden')}>Dismiss</button>
+        </div>
+      )}
+      {ocrBanner === 'running' && (
+        <div className="pdf-ocr-banner" role="status">
+          <Loader2 size={14} className="spin" />
+          <span>OCR-ing scanned pages…{ocrProgress && ocrProgress.total > 0 ? ` ${ocrProgress.done}/${ocrProgress.total}` : ''}</span>
+          <button type="button" className="btn btn-sm btn-ghost" onClick={() => ocrAbortRef.current?.abort()}>Cancel</button>
         </div>
       )}
       <div className="pdf-toolbar" data-no-drag>

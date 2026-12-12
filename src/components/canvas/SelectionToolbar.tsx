@@ -1,6 +1,7 @@
 'use client';
 
-import React, { useRef, useState, type RefObject } from 'react';
+import React, { useMemo, useRef, useState, type RefObject } from 'react';
+import { useShallow } from 'zustand/react/shallow';
 import {
   AlignHorizontalDistributeCenter,
   AlignHorizontalJustifyCenter,
@@ -20,7 +21,7 @@ import {
   Unlink2,
   X,
 } from 'lucide-react';
-import { activeWorkspace, hiddenResourceIds, softHiddenIds, useActiveWorkspace, useCanvas } from '@/store/canvas';
+import { activeWorkspace, hiddenResourceIds, softHiddenIds, useCanvas } from '@/store/canvas';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
 import { boundsOf, type AlignMode } from '@/lib/arrange';
 import { CARD_COLORS } from '@/lib/cards';
@@ -41,29 +42,44 @@ const ALIGN: { mode: AlignMode; label: string; icon: React.ReactNode }[] = [
 ];
 
 export default function SelectionToolbar({ containerRef }: { containerRef: RefObject<HTMLDivElement | null> }) {
-  const workspace = useActiveWorkspace();
+  // Narrow slice: the toolbar needs the workspace's arrays (for hidden-item
+  // math and the shared-group check) and the view, but subscribing to the
+  // whole workspace re-rendered it on every unrelated canvas change.
+  const { resources, connectors, groups, stacks, regions, zoom, viewX, viewY } = useCanvas(useShallow((state) => {
+    const workspace = activeWorkspace(state);
+    return {
+      resources: workspace.resources,
+      connectors: workspace.connectors,
+      groups: workspace.groups,
+      stacks: workspace.stacks,
+      regions: workspace.regions,
+      zoom: workspace.view.zoom,
+      viewX: workspace.view.x,
+      viewY: workspace.view.y,
+    };
+  }));
   const selectedIds = useCanvas((state) => state.selectedIds);
   const [arrangeOpen, setArrangeOpen] = useState(false);
   const arrangeButton = useRef<HTMLButtonElement>(null);
   useLiveRectVersion();
 
-  const hidden = hiddenResourceIds(workspace);
+  const hidden = hiddenResourceIds({ resources, connectors, groups, stacks, regions });
   const dimmed = softHiddenIds(useCanvas.getState());
+  const byId = useMemo(() => new Map(resources.map((r) => [r.id, r])), [resources]);
   const items = selectedIds
-    .map((id) => workspace.resources.find((r) => r.id === id))
+    .map((id) => byId.get(id))
     .filter((r): r is NonNullable<typeof r> => Boolean(r) && !r!.minimized && !hidden.has(r!.id) && !dimmed.has(r!.id));
   if (items.length < 2 || items.some((r) => r.maximized)) return null;
 
   const ids = items.map((r) => r.id);
   const cards = items.filter((r) => r.type === 'card');
   const bounds = boundsOf(items.map((r) => getLiveRect(r.id) ?? r))!;
-  const { zoom, x: viewX, y: viewY } = workspace.view;
   const width = containerRef.current?.clientWidth ?? 1200;
   const centerX = Math.min(Math.max((bounds.x + bounds.width / 2) * zoom + viewX, 250), Math.max(250, width - 250));
   const above = bounds.y * zoom + viewY - 58;
   const top = above < 8 ? (bounds.y + bounds.height) * zoom + viewY + 16 : above;
 
-  const sharedGroup = workspace.groups.find((group) => ids.every((id) => group.members.includes(id)));
+  const sharedGroup = groups.find((group) => ids.every((id) => group.members.includes(id)));
   const stop = (event: React.SyntheticEvent) => event.stopPropagation();
 
   const chainMenu: MenuEntry[] = [

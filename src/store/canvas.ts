@@ -642,7 +642,7 @@ function normalizeViewPath(raw: string): string {
 }
 
 function isResourceType(value: unknown): value is ResourceType {
-  return value === 'pdf' || value === 'note' || value === 'image' || value === 'card' || value === 'book' || value === 'audiobook' || value === 'video' || value === 'article' || value === 'recorder' || value === 'board';
+  return value === 'pdf' || value === 'note' || value === 'image' || value === 'card' || value === 'book' || value === 'audiobook' || value === 'video' || value === 'article' || value === 'recorder' || value === 'board' || value === 'comment';
 }
 
 function migrateResource(raw: unknown, index: number): Resource | null {
@@ -3155,8 +3155,19 @@ export const useCanvas = create<CanvasStore>((set, get) => {
     replaceBoardContent: (id, resources, connectors, groups, regions, presentationStops, stacks, commentThreads) => {
       const state = get();
       const workspaceId = state.activeWorkspaceId;
+      // Single entry point for board import and template restore: run the same
+      // sanitize/migrate pass used when loading from disk, so untrusted JSON
+      // can never enter the store shape unchecked.
+      const cleanResources = migrateResources(resources);
+      const validIds = new Set(cleanResources.map((resource) => resource.id));
+      const cleanConnectors = migrateConnectors(connectors, validIds, uid);
+      const cleanGroups = migrateGroups(groups, validIds, uid);
+      const cleanRegions = regions === undefined ? undefined : migrateRegions(regions, uid);
+      const cleanStops = presentationStops === undefined ? undefined : migratePresentationStops(presentationStops, uid);
+      const cleanStacks = stacks === undefined ? undefined : migrateStacks(stacks, uid);
+      const cleanThreads = commentThreads === undefined ? undefined : migrateCommentThreads(commentThreads, uid);
       const list = (state.boards[workspaceId] ?? []).map((board) =>
-        board.id === id ? { ...board, resources, connectors, groups, regions: regions ?? board.regions, presentationStops: presentationStops ?? board.presentationStops, stacks: stacks ?? board.stacks, commentThreads: commentThreads ?? board.commentThreads } : board,
+        board.id === id ? { ...board, resources: cleanResources, connectors: cleanConnectors, groups: cleanGroups, regions: cleanRegions ?? board.regions, presentationStops: cleanStops ?? board.presentationStops, stacks: cleanStacks ?? board.stacks, commentThreads: cleanThreads ?? board.commentThreads } : board,
       );
       const target = list.find((board) => board.id === id);
       set({
@@ -3227,7 +3238,9 @@ let hiddenCache: {
   result: Set<string>;
 } | null = null;
 
-export function hiddenResourceIds(workspace: Workspace): Set<string> {
+export function hiddenResourceIds(
+  workspace: Pick<Workspace, 'resources' | 'connectors' | 'groups' | 'stacks' | 'regions'>,
+): Set<string> {
   const cached = hiddenCache;
   if (cached
     && cached.resources === workspace.resources

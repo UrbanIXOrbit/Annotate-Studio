@@ -1,10 +1,12 @@
 import { toast } from '@/store/toast';
 import { create } from 'zustand';
 import {
+  deleteChatSession,
+  deleteMotivationSession,
   loadChatSessions,
   loadMotivationSessions,
-  saveChatSessions,
-  saveMotivationSessions,
+  saveChatSession,
+  saveMotivationSession,
 } from '@/lib/tauri-commands';
 import { createSaver } from '@/lib/persist';
 import { uid } from '@/lib/utils';
@@ -139,10 +141,29 @@ function titleFrom(text: string): string {
 
 function createSessionStore(
   load: () => Promise<unknown[]>,
-  save: (sessions: unknown[]) => Promise<void>,
+  saveOne: (session: ChatSession) => Promise<void>,
+  deleteOne: (id: string) => Promise<void>,
   prefix: string,
 ) {
-  const saver = createSaver<ChatSession[]>((sessions) => save(sessions), 400);
+  // Sessions known to match disk, by object identity. Anything else that
+  // should be persisted is dirty and written individually — streaming a reply
+  // token by token no longer rewrites every other session.
+  const persistedRefs = new Map<string, ChatSession>();
+  const saver = createSaver<Map<string, ChatSession | null>>(async (dirty) => {
+    const results = await Promise.allSettled(
+      [...dirty].map(async ([id, session]) => {
+        if (session) {
+          await saveOne(session);
+          persistedRefs.set(id, session);
+        } else {
+          await deleteOne(id);
+          persistedRefs.delete(id);
+        }
+      }),
+    );
+    const failed = results.find((r): r is PromiseRejectedResult => r.status === 'rejected');
+    if (failed) throw failed.reason;
+  }, 400);
 
   const store = create<SessionStore>((set, get) => {
     const makeSession = (): ChatSession => ({
@@ -176,7 +197,12 @@ function createSessionStore(
           set({ loadFailed: true });
         }
         sessions.sort((a, b) => b.updatedAt - a.updatedAt);
-        set({ sessions, activeId: sessions[0]?.id ?? null, hydrated: true });
+        const activeId = sessions[0]?.id ?? null;
+        persistedRefs.clear();
+        for (const session of sessions) {
+          if (session.messages.length > 0 || session.id === activeId) persistedRefs.set(session.id, session);
+        }
+        set({ sessions, activeId, hydrated: true });
       },
       ensureSession: () => {
         const { activeId, sessions } = get();
@@ -229,12 +255,23 @@ function createSessionStore(
   });
 
   store.subscribe((state, previous) => {
-    if (!state.hydrated || !previous.hydrated || state.loadFailed || state.sessions === previous.sessions) return;
-    saver.schedule(state.sessions.filter((s) => s.messages.length > 0 || s.id === state.activeId));
+    if (!state.hydrated || !previous.hydrated || state.loadFailed) return;
+    const dirty = new Map<string, ChatSession | null>();
+    const currentIds = new Set<string>();
+    for (const session of state.sessions) {
+      currentIds.add(session.id);
+      const wanted = session.messages.length > 0 || session.id === state.activeId;
+      if (wanted && persistedRefs.get(session.id) !== session) dirty.set(session.id, session);
+      else if (!wanted && persistedRefs.has(session.id)) dirty.set(session.id, null);
+    }
+    for (const id of persistedRefs.keys()) {
+      if (!currentIds.has(id)) dirty.set(id, null);
+    }
+    if (dirty.size > 0) saver.schedule(dirty);
   });
 
   return store;
 }
 
-export const useChatSessions = createSessionStore(loadChatSessions, saveChatSessions, 'Chat');
-export const useMotivationSessions = createSessionStore(loadMotivationSessions, saveMotivationSessions, 'Session');
+export const useChatSessions = createSessionStore(loadChatSessions, saveChatSession, deleteChatSession, 'Chat');
+export const useMotivationSessions = createSessionStore(loadMotivationSessions, saveMotivationSession, deleteMotivationSession, 'Session');

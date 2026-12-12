@@ -1,6 +1,7 @@
 'use client';
 
 import { APP_SHORTCUTS } from '@/lib/view-shortcuts';
+import { comboFromEvent, DEFAULT_BINDINGS, formatCombo, REMAPPABLE_IDS, SHORTCUT_LABELS } from '@/lib/shortcuts';
 import { openHelp } from '@/lib/help';
 import React, { useEffect, useMemo, useState } from 'react';
 import ExternalRelinkDialog from './ExternalRelinkDialog';
@@ -531,6 +532,81 @@ function DataPane() {
   );
 }
 
+/** Remappable global shortcuts. Each binding is captured from the next key
+ * press and saved with the rest of the user's settings. */
+function ShortcutEditor() {
+  const shortcuts = useSettings((state) => state.shortcuts);
+  const setShortcut = useSettings((state) => state.setShortcut);
+  const resetShortcuts = useSettings((state) => state.resetShortcuts);
+  const [listening, setListening] = useState<string | null>(null);
+  const [conflict, setConflict] = useState('');
+
+  useEffect(() => {
+    if (!listening) return;
+    const onKey = (event: KeyboardEvent) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (event.key === 'Escape') {
+        setListening(null);
+        return;
+      }
+      const combo = comboFromEvent(event);
+      if (!combo) return;
+      const clash = REMAPPABLE_IDS.find(
+        (id) => id !== listening && (shortcuts[id] ?? DEFAULT_BINDINGS[id]) === combo,
+      );
+      if (clash) {
+        setConflict(`${combo} is already used by “${SHORTCUT_LABELS[clash] ?? clash}”.`);
+        setListening(null);
+        return;
+      }
+      setConflict('');
+      setShortcut(listening, combo);
+      setListening(null);
+    };
+    window.addEventListener('keydown', onKey, true);
+    return () => window.removeEventListener('keydown', onKey, true);
+  }, [listening, shortcuts, setShortcut]);
+
+  return (
+    <>
+      <div className="settings-card">
+        <table className="shortcut-table">
+          <tbody>
+            {REMAPPABLE_IDS.map((id) => {
+              const current = shortcuts[id] ?? DEFAULT_BINDINGS[id] ?? '';
+              const defaultCombo = DEFAULT_BINDINGS[id] ?? '';
+              return (
+                <tr key={id}>
+                  <td>{SHORTCUT_LABELS[id] ?? id}</td>
+                  <td>
+                    <button
+                      type="button"
+                      className={listening === id ? 'shortcut-edit listening' : 'shortcut-edit'}
+                      onClick={() => { setConflict(''); setListening(listening === id ? null : id); }}
+                      onBlur={() => { if (listening === id) setListening(null); }}
+                      aria-label={`Change shortcut for ${SHORTCUT_LABELS[id] ?? id}`}
+                    >
+                      <kbd>{listening === id ? 'Press keys…' : formatCombo(current)}</kbd>
+                    </button>
+                    {current !== defaultCombo && <span className="muted"> (default {formatCombo(defaultCombo)})</span>}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+      <div className="settings-actions">
+        <button type="button" className="btn btn-secondary" onClick={() => { setConflict(''); resetShortcuts(); }} disabled={Object.keys(shortcuts).length === 0}>
+          Reset shortcuts to defaults
+        </button>
+        {conflict && <span className="shortcut-conflict" role="status">{conflict}</span>}
+      </div>
+    </>
+  );
+}
+
 export default function SettingsTab() {
   const [pane, setPane] = useState<Pane>('appearance');
   const theme = useSettings((state) => state.theme);
@@ -540,6 +616,7 @@ export default function SettingsTab() {
   const newItemAtPointer = useSettings((state) => state.newItemAtPointer);
   const mindmapAutoLayout = useSettings((state) => state.mindmapAutoLayout);
   const mindmapDirection = useSettings((state) => state.mindmapDirection);
+  const ocrLanguage = useSettings((state) => state.ocrLanguage);
   const update = useSettings((state) => state.update);
   const scales = useMemo(() => [90, 100, 110, 125, 150], []);
 
@@ -623,6 +700,24 @@ export default function SettingsTab() {
               </div>
             </div>
             <div className="settings-card">
+              <h3>OCR language</h3>
+              <div className="field">
+                <span className="field-label">Language for scanned pages</span>
+                <select
+                  className="select"
+                  value={ocrLanguage}
+                  onChange={(event) => update({ ocrLanguage: event.target.value })}
+                  aria-label="OCR language"
+                >
+                  <option value="eng">English</option>
+                  <option value="deu">German</option>
+                  <option value="fra">French</option>
+                  <option value="spa">Spanish</option>
+                </select>
+                <span className="field-hint">Scanned PDFs and images are recognized locally on your device. Additional language packs can be added under public/ocr/lang.</span>
+              </div>
+            </div>
+            <div className="settings-card">
               <h3>Interface size</h3>
               <input
                 type="range"
@@ -666,6 +761,10 @@ export default function SettingsTab() {
         {pane === 'shortcuts' && (
           <div className="settings-section">
             <h2>Keyboard shortcuts</h2>
+            <p className="muted">Click a shortcut, then press the new keys. Escape cancels; conflicting keys are rejected.</p>
+            <ShortcutEditor />
+            <h3>Other shortcuts</h3>
+            <p className="muted">These are fixed and cannot be remapped.</p>
             <div className="settings-card">
               <table className="shortcut-table">
                 <tbody>

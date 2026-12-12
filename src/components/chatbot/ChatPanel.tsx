@@ -12,7 +12,7 @@ import ModelPicker from '@/components/ui/ModelPicker';
 import { useApp } from '@/store/app';
 import { useChatSessions, type ChatMessage } from '@/store/sessions';
 import { useSettings } from '@/store/settings';
-import { clamp } from '@/lib/utils';
+import { capturePointer, clamp } from '@/lib/utils';
 
 const EMPTY: ChatMessage[] = [];
 
@@ -24,6 +24,10 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
   const updateLayout = useSettings((state) => state.updateChatLayout);
   const messages = useChatSessions((state) => state.sessions.find((s) => s.id === state.activeId)?.messages ?? EMPTY);
   const engine = useChatEngine();
+  const { retry, isBusy } = engine;
+  const handleRetry = useCallback((id: string) => {
+    if (!isBusy()) void retry(id);
+  }, [isBusy, retry]);
   const composerRef = useRef<ChatComposerHandle>(null);
   const dockRef = useRef<HTMLDivElement>(null);
   const floatingRef = useRef<Rnd>(null);
@@ -95,7 +99,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
     if (!dock || !parent) return;
     event.preventDefault();
     const handle = event.currentTarget;
-    handle.setPointerCapture(event.pointerId);
+    capturePointer(handle, event.pointerId);
     const startY = event.clientY;
     const startHeight = dock.getBoundingClientRect().height;
     const maxHeight = parent.getBoundingClientRect().height - 160;
@@ -153,9 +157,7 @@ export default function ChatPanel({ visible }: { visible: boolean }) {
             messages={messages}
             busy={engine.busy}
             status={engine.status}
-            onRetry={(id) => {
-              if (!engine.isBusy()) void engine.retry(id);
-            }}
+            onRetry={handleRetry}
             onOpenLesson={engine.openLesson}
             emptyHint={
               <>

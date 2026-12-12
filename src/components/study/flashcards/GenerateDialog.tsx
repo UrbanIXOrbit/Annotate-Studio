@@ -98,7 +98,7 @@ export default function GenerateDialog({ open, defaultCollectionId, onClose }: G
           setPhase('Extracting text from the PDF…');
           const document = await readDocumentText(path, 250_000);
           if (!hasReadableText(document.text)) {
-            throw new Error('No readable text was found in this PDF. Scanned PDFs are not supported — paste the text instead.');
+            throw new Error('No readable text was found in this PDF. Paste the text instead.');
           }
           if (stoppedRef.current) return;
           setPhase('Generating flashcards…');
@@ -191,7 +191,7 @@ export default function GenerateDialog({ open, defaultCollectionId, onClose }: G
                 </option>
               ))}
             </select>
-            <span className="field-hint">Long documents are processed in parts. Scanned PDFs without a text layer are not supported.</span>
+            <span className="field-hint">Long documents are processed in parts. Scanned PDFs are OCR’d automatically; very large scans may take a while.</span>
           </label>
         )}
         <label className="field">

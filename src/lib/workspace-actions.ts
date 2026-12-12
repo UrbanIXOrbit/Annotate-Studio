@@ -2,6 +2,7 @@ import { discardPdfSaves, flushPdfSaves, waitForPdfSaves } from './pdf-saves';
 import {
   createExternalNote,
   createNote,
+  fileFingerprint,
   deleteWorkspaceFile,
   getDataDir,
   grantExternalPath,
@@ -29,6 +30,7 @@ import { confirmDialog, promptDialog } from '@/store/dialogs';
 import { resolveWikiLink, useLibrary } from '@/store/library';
 import { useNotes } from '@/store/notes';
 import { useSettings } from '@/store/settings';
+import { getTextEntry, setTextEntry } from './text-cache';
 import { toast } from '@/store/toast';
 
 export { BOOK_EXTENSIONS };
@@ -565,39 +567,98 @@ export interface DocumentText {
   truncated: boolean;
 }
 
-export async function readDocumentText(path: string, maxChars = 40_000): Promise<DocumentText> {
+export interface ReadDocumentTextOptions {
+  signal?: AbortSignal;
+  onProgress?: (done: number, total: number) => void;
+  languages?: string;
+}
+
+async function fingerprintHash(path: string): Promise<string | null> {
+  try {
+    return (await fileFingerprint(path)).hash;
+  } catch {
+    return null;
+  }
+}
+
+/** OCR an image file's bytes (full text, uncapped); failures degrade to ''. */
+async function ocrImageBytes(
+  bytes: Uint8Array,
+  ext: string,
+  options: ReadDocumentTextOptions,
+): Promise<string> {
+  try {
+    const { ocrImage, imageMimeForExtension } = await import('./ocr');
+    const blob = new Blob([bytes as BlobPart], { type: imageMimeForExtension(ext) });
+    return await ocrImage(blob, { languages: options.languages, signal: options.signal });
+  } catch {
+    return '';
+  }
+}
+
+export async function readDocumentText(
+  path: string,
+  maxChars = 40_000,
+  options: ReadDocumentTextOptions = {},
+): Promise<DocumentText> {
   const name = baseName(path);
   const ext = extensionOf(name);
+  const languages = options.languages ?? useSettings.getState().ocrLanguage ?? 'eng';
+  const ocrOptions = { languages, signal: options.signal, onProgress: options.onProgress };
+  const cacheable = ext === 'pdf' || IMAGE_EXTENSIONS.includes(ext) || BOOK_EXTENSIONS.includes(ext);
+  const fp = cacheable ? await fingerprintHash(path) : null;
+
+  // A complete extraction cached under this exact file hash (e.g. from an
+  // earlier OCR pass) is reused instead of re-reading/re-OCRing the file.
+  if (fp) {
+    const cached = getTextEntry(path);
+    if (cached?.complete && cached.fp === fp && cached.text) {
+      return { name, text: cached.text.slice(0, maxChars), pageCount: cached.pageCount, truncated: cached.text.length > maxChars };
+    }
+  }
+  const storeComplete = (text: string, meta: { kind: string; title: string; pageCount?: number }) => {
+    if (fp) setTextEntry(path, `${path}|${fp}`, text, { ...meta, fp, complete: true });
+  };
+
   if (isExternalPath(path)) {
     // Files referenced in place are read through the external file commands,
     // extracted exactly like their workspace counterparts.
     const bytes = await readExternalFileBytes(path);
     if (ext === 'pdf') {
-      const extracted: ExtractedPdfText = await extractPdfText(bytes, maxChars);
+      const extracted: ExtractedPdfText = await extractPdfText(bytes, maxChars, ocrOptions);
+      if (!extracted.truncated) storeComplete(extracted.text, { kind: 'pdf', title: stripExtension(name), pageCount: extracted.pageCount });
       return { name, text: extracted.text, pageCount: extracted.pageCount, truncated: extracted.truncated };
     }
     if (BOOK_EXTENSIONS.includes(ext)) {
-      const extracted = await extractBookText(bytes, name, maxChars);
+      const extracted = await extractBookText(bytes, name, maxChars, ocrOptions);
+      if (!extracted.truncated) storeComplete(extracted.text, { kind: 'book', title: stripExtension(name) });
       return { name, text: extracted.text, truncated: extracted.truncated };
     }
     if (IMAGE_EXTENSIONS.includes(ext)) {
-      return { name, text: '', truncated: false };
+      const full = await ocrImageBytes(bytes, ext, ocrOptions);
+      storeComplete(full, { kind: 'note', title: stripExtension(name) });
+      return { name, text: full.slice(0, maxChars), truncated: full.length > maxChars };
     }
     const text = new TextDecoder().decode(bytes).replace(/\r\n?/g, '\n');
     return { name, text: text.slice(0, maxChars), truncated: text.length > maxChars };
   }
   if (ext === 'pdf') {
     const bytes = await readFileBytes(path);
-    const extracted: ExtractedPdfText = await extractPdfText(bytes, maxChars);
+    const extracted: ExtractedPdfText = await extractPdfText(bytes, maxChars, ocrOptions);
+    if (!extracted.truncated) storeComplete(extracted.text, { kind: 'pdf', title: stripExtension(name), pageCount: extracted.pageCount });
     return { name, text: extracted.text, pageCount: extracted.pageCount, truncated: extracted.truncated };
   }
   if (BOOK_EXTENSIONS.includes(ext)) {
     const bytes = await readFileBytes(path);
-    const extracted = await extractBookText(bytes, baseName(path), maxChars);
+    const extracted = await extractBookText(bytes, name, maxChars, ocrOptions);
+    if (!extracted.truncated) storeComplete(extracted.text, { kind: 'book', title: stripExtension(name) });
     return { name, text: extracted.text, truncated: extracted.truncated };
   }
   if (IMAGE_EXTENSIONS.includes(ext)) {
-    return { name, text: '', truncated: false };
+    const bytes = await readFileBytes(path);
+    const full = await ocrImageBytes(bytes, ext, ocrOptions);
+    storeComplete(full, { kind: 'note', title: stripExtension(name) });
+    return { name, text: full.slice(0, maxChars), truncated: full.length > maxChars };
   }
   const buffer = useNotes.getState().buffers[path];
   const text = buffer && buffer.status === 'ready' ? buffer.content : await readTextFile(path);

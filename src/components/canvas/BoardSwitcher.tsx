@@ -5,6 +5,7 @@ import { ArrowDown, ArrowLeft, ArrowUp, ArrowUpRight, Check, ChevronDown, Downlo
 import Popover from '@/components/ui/Popover';
 import { activeWorkspace, useCanvas, type Board } from '@/store/canvas';
 import { promptDialog, confirmDialog } from '@/store/dialogs';
+import { toast } from '@/store/toast';
 import { openContextMenu } from '@/components/ui/ContextMenu';
 import { boardBacklinks, linkedBoards } from '@/lib/board-links';
 import { exportCanvasImage } from '@/lib/canvas-image-export';
@@ -15,28 +16,34 @@ import { cn } from '@/lib/utils';
 
 /** Switch between canvases inside the current workspace. */
 export default function BoardSwitcher() {
-  const allBoards = useCanvas((state) => state.boards);
   const activeBoardId = useCanvas((state) => state.activeBoardId);
   const boardHistory = useCanvas((state) => state.boardHistory);
-  const workspaces = useCanvas((state) => state.workspaces);
   const activeWorkspaceId = useCanvas((state) => state.activeWorkspaceId);
-  const boards = useMemo(() => allBoards[activeWorkspaceId] ?? NO_BOARDS, [allBoards, activeWorkspaceId]);
+  const boards = useCanvas((state) => state.boards[state.activeWorkspaceId] ?? NO_BOARDS);
   const workspaceName = useCanvas((state) => activeWorkspace(state).name);
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLButtonElement>(null);
   const active = boards.find((board) => board.id === activeBoardId);
-  const backlinks = boardBacklinks(workspaces, { workspaceId: activeWorkspaceId, boardId: activeBoardId });
   const resources = useCanvas((state) => activeWorkspace(state).resources);
+  // Connections data is only shown in the popover, so compute it only while
+  // open (reading other workspaces via getState) instead of rescanning every
+  // workspace's resources on every render of the closed button.
+  const backlinks = useMemo(
+    () => (open ? boardBacklinks(useCanvas.getState().workspaces, { workspaceId: activeWorkspaceId, boardId: activeBoardId }) : []),
+    [open, activeWorkspaceId, activeBoardId, resources],
+  );
   const outgoing = useMemo(
-    () => linkedBoards({ id: activeWorkspaceId, resources }, activeWorkspaceId),
-    [activeWorkspaceId, resources],
+    () => (open ? linkedBoards({ id: activeWorkspaceId, resources }, activeWorkspaceId) : []),
+    [open, activeWorkspaceId, resources],
   );
 
   const linkOptions = useMemo(() => {
+    if (!open) return [];
+    const state = useCanvas.getState();
     const options: Array<{ label: string; workspaceId: string; boardId: string }> = [];
-    for (const workspace of workspaces) {
+    for (const workspace of state.workspaces) {
       if (workspace.archived) continue;
-      for (const board of allBoards[workspace.id] ?? []) {
+      for (const board of state.boards[workspace.id] ?? []) {
         if (workspace.id === activeWorkspaceId && board.id === activeBoardId) continue;
         options.push({
           label: workspace.id === activeWorkspaceId ? board.name : `${workspace.name} / ${board.name}`,
@@ -46,7 +53,7 @@ export default function BoardSwitcher() {
       }
     }
     return options;
-  }, [workspaces, allBoards, activeWorkspaceId, activeBoardId]);
+  }, [open, activeWorkspaceId, activeBoardId, resources]);
 
   const create = async () => {
     setOpen(false);
@@ -71,9 +78,11 @@ export default function BoardSwitcher() {
     if (ok) useCanvas.getState().deleteBoard(id);
   };
 
-  const snapshots = useCanvas((state) => state.snapshots);
-  const templates = useCanvas((state) => state.templates);
-  const trash = useCanvas((state) => state.trash);
+  // Only rendered inside the popover menus; reading them while open avoids
+  // re-rendering the closed toolbar button whenever they change.
+  const snapshots = open ? useCanvas.getState().snapshots : [];
+  const templates = open ? useCanvas.getState().templates : [];
+  const trash = open ? useCanvas.getState().trash : [];
 
   const saveSnapshot = async () => {
     setOpen(false);
@@ -127,7 +136,7 @@ export default function BoardSwitcher() {
       if (!path) return;
       await writeTextFile(path, JSON.stringify({ version: 1, ...board }, null, 2));
     } catch (reason) {
-      console.warn('Could not export canvas', reason);
+      toast.error('Could not export canvas', reason);
     }
   };
 
@@ -152,7 +161,7 @@ export default function BoardSwitcher() {
         (Array.isArray(data.commentThreads) ? data.commentThreads : []) as never,
       );
     } catch (reason) {
-      console.warn('Could not import canvas', reason);
+      toast.error('Could not import canvas', reason);
     }
   };
 

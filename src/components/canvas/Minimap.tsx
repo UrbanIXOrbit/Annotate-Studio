@@ -6,7 +6,7 @@ import { ZOOM_MAX, ZOOM_MIN, hiddenResourceIds, useActiveWorkspace, useCanvas, v
 import { anchorPoint } from '@/lib/connectors';
 import { collapsedRect, frameRect } from '@/lib/groups';
 import { getLiveRect, useLiveRectVersion } from '@/lib/live-rects';
-import { clamp, cn } from '@/lib/utils';
+import { capturePointer, clamp, cn } from '@/lib/utils';
 import { formatRulerLabel } from '@/lib/ruler-format';
 import { axisInterval, crossAxisCenter, itemsNearAxis } from '@/lib/ruler-scope';
 import { isFilterActive, matchesFilter } from '@/lib/canvas-filter';
@@ -586,7 +586,7 @@ function MinimapExpanded() {
           title={scopedByX ? `Scoped to x ${Math.round(axisScope?.value ?? 0)}` : 'All items'}
           onPointerDown={(event) => {
             if (event.button !== 0 || useCanvas.getState().locked) return;
-            try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
+            capturePointer(event.currentTarget, event.pointerId);
             scrubY(event.clientY);
           }}
           onPointerMove={(event) => {
@@ -664,7 +664,7 @@ function MinimapExpanded() {
         }}
         onPointerDown={(event) => {
           if (event.button !== 0 || useCanvas.getState().locked) return;
-          event.currentTarget.setPointerCapture(event.pointerId);
+          capturePointer(event.currentTarget, event.pointerId);
           stopEdgePan();
           dragRef.current = { x: event.clientX, y: event.clientY, moved: false };
           // At fit zoom a press immediately centres the view on that point.
@@ -815,7 +815,7 @@ function MinimapExpanded() {
             onPointerDown={(event) => {
               if (event.button !== 0 || useCanvas.getState().locked) return;
               event.stopPropagation();
-              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
+              capturePointer(event.currentTarget, event.pointerId);
               viewportDragRef.current = true;
               navigate(event.clientX, event.clientY);
             }}
@@ -853,7 +853,7 @@ function MinimapExpanded() {
             aria-label="Canvas position ruler. Drag to scrub, arrow keys to move."
             onPointerDown={(event) => {
               if (event.button !== 0 || useCanvas.getState().locked) return;
-              try { event.currentTarget.setPointerCapture(event.pointerId); } catch { /* synthetic or ended pointer */ }
+              capturePointer(event.currentTarget, event.pointerId);
               scrubRuler(event.clientX);
             }}
             onPointerMove={(event) => {

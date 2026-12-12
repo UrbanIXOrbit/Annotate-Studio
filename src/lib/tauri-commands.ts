@@ -248,6 +248,11 @@ export const loadChatSessions = () => call<unknown[]>('load_chat_sessions');
 export const saveChatSessions = (sessions: unknown[]) => call<void>('save_chat_sessions', { sessions });
 export const loadMotivationSessions = () => call<unknown[]>('load_motivation_sessions');
 export const saveMotivationSessions = (sessions: unknown[]) => call<void>('save_motivation_sessions', { sessions });
+/** Per-session persistence: only the changed session is written, not all. */
+export const saveChatSession = (session: unknown) => call<void>('save_chat_session', { session });
+export const deleteChatSession = (id: string) => call<void>('delete_chat_session', { id });
+export const saveMotivationSession = (session: unknown) => call<void>('save_motivation_session', { session });
+export const deleteMotivationSession = (id: string) => call<void>('delete_motivation_session', { id });
 
 export const logStudyActivity = (activityType: string, label: string, durationSeconds: number, metadata?: string) =>
   call<void>('log_study_activity', { activityType, label, durationSeconds: Math.max(0, Math.round(durationSeconds)), metadata });

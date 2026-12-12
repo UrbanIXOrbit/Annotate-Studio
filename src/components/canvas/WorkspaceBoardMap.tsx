@@ -4,7 +4,7 @@ import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { ArrowUpRight, Focus, Search, ZoomIn, ZoomOut } from 'lucide-react';
 import { buildBoardMap, type BoardMapNode } from '@/lib/board-map';
 import { graphLayout, type Point } from '@/lib/link-graph';
-import { cn } from '@/lib/utils';
+import { capturePointer, cn } from '@/lib/utils';
 import { useApp } from '@/store/app';
 import { useCanvas } from '@/store/canvas';
 
@@ -23,6 +23,7 @@ export default function WorkspaceBoardMap() {
   const [view, setView] = useState<ViewBox>(INITIAL);
   const [query, setQuery] = useState('');
   const [selected, setSelected] = useState<string | null>(null);
+  const [rovingId, setRovingId] = useState<string | null>(null);
   const [hovered, setHovered] = useState<string | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
   const pan = useRef<{ x: number; y: number; view: ViewBox } | null>(null);
@@ -84,6 +85,29 @@ export default function WorkspaceBoardMap() {
     useApp.getState().setView('canvas');
   };
   const pointOf = (id: string): Point => positions.get(id) ?? { x: INITIAL.width / 2, y: INITIAL.height / 2 };
+  // Roving tabindex: one tab stop for the whole map; arrows move between nodes.
+  const tabbableId = (rovingId && map.nodes.some((n) => n.id === rovingId) ? rovingId : null)
+    ?? (selected && map.nodes.some((n) => n.id === selected) ? selected : map.nodes[0]?.id ?? null);
+  const focusNode = (id: string) => {
+    setRovingId(id);
+    setSelected(id);
+    svgRef.current?.querySelector<SVGGElement>(`[data-board-node="${CSS.escape(id)}"]`)?.focus();
+  };
+  const onNodeKeyDown = (event: React.KeyboardEvent, node: BoardMapNode) => {
+    const index = map.nodes.findIndex((n) => n.id === node.id);
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      open(node);
+    } else if (event.key === ' ') {
+      event.preventDefault();
+      setSelected(selected === node.id ? null : node.id);
+    } else if (event.key === 'ArrowRight' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const delta = event.key === 'ArrowRight' || event.key === 'ArrowDown' ? 1 : -1;
+      const next = map.nodes[index + delta];
+      if (next) focusNode(next.id);
+    }
+  };
 
   return (
     <div className="board-map-view">
@@ -108,7 +132,7 @@ export default function WorkspaceBoardMap() {
           }}
           onPointerDown={(event) => {
             if (event.button !== 0 || (event.target as Element).closest('.board-map-node')) return;
-            event.currentTarget.setPointerCapture(event.pointerId);
+            capturePointer(event.currentTarget, event.pointerId);
             pan.current = { x: event.clientX, y: event.clientY, view };
             setSelected(null);
           }}
@@ -132,12 +156,19 @@ export default function WorkspaceBoardMap() {
             return (
               <g
                 key={node.id}
+                data-board-node={node.id}
+                tabIndex={node.id === tabbableId ? 0 : -1}
+                role="button"
+                aria-label={`Open ${node.name}`}
+                onFocus={() => setRovingId(node.id)}
+                onKeyDown={(event) => onNodeKeyDown(event, node)}
                 className={cn('board-map-node', isActive(node) && 'board-map-node-active', selected === node.id && 'board-map-node-selected', faded && 'board-map-fade')}
                 transform={`translate(${point.x}, ${point.y})`}
                 onPointerEnter={() => setHovered(node.id)}
                 onPointerLeave={() => setHovered(null)}
                 onClick={(event) => {
                   event.stopPropagation();
+                  setRovingId(node.id);
                   setSelected(selected === node.id ? null : node.id);
                 }}
                 onDoubleClick={() => open(node)}
